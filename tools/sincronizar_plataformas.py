@@ -7,7 +7,7 @@ import httpx2 as httpx
 
 from app.config import configuracion
 from app.db import FabricaSesiones, motor
-from app.services import plataformas, tmdb, xtream
+from app.services import plataformas, tmdb, trailers, xtream
 
 
 def credenciales_del_env() -> xtream.CredencialesXtream:
@@ -42,15 +42,44 @@ async def principal() -> int:
             minutos = (time.monotonic() - inicio) / 60
             print(f"  {hechos}/{total} consultados ({minutos:.1f} min)", flush=True)
 
+    def avisar_trailers(hechos: int, total: int) -> None:
+        if hechos % 2000 < trailers.TAMANO_LOTE or hechos == total:
+            minutos = (time.monotonic() - inicio) / 60
+            print(f"  {hechos}/{total} tráileres buscados ({minutos:.1f} min)", flush=True)
+
     async with FabricaSesiones() as sesion_bd, httpx.AsyncClient(timeout=20) as cliente_tmdb:
+        antes = {p.clave for p in await plataformas.plataformas_conocidas(sesion_bd)}
         conocidas = await plataformas.actualizar_catalogo_plataformas(sesion_bd, cliente_tmdb)
         print(f"Plataformas de México reconocidas en TMDB: {conocidas}")
-        faltan = await plataformas.pendientes(sesion_bd, titulos)
+        nuevas = {p.clave for p in await plataformas.plataformas_conocidas(sesion_bd)} - antes
+        if nuevas and antes:
+            print(f"Plataformas nuevas: {', '.join(sorted(nuevas))}; se revisa todo el catálogo")
+        faltan = await plataformas.pendientes(
+            sesion_bd, titulos, 0 if nuevas and antes else plataformas.DIAS_VIGENCIA
+        )
         print(
             f"Por consultar (nuevos o de hace más de {plataformas.DIAS_VIGENCIA} días): {len(faltan)}"
         )
         await plataformas.sincronizar(sesion_bd, faltan, cliente_tmdb, avisar)
         disponibles = await plataformas.disponibilidad(sesion_bd)
+
+        por_revisar = {
+            ("pelicula", trailers.referencia(p.tmdb_id, p.nombre)) for p in peliculas
+        } | {("serie", trailers.referencia(s.tmdb_id, s.nombre)) for s in series}
+        por_revisar = {(tipo, ref) for tipo, ref in por_revisar if ref}
+        faltan_trailers = await trailers.pendientes(sesion_bd, por_revisar)
+        print(
+            f"\nTráileres por buscar (nuevos, sin tráiler hace más de "
+            f"{trailers.DIAS_SIN_TRAILER} días o con tráiler hace más de "
+            f"{trailers.DIAS_CON_TRAILER}): {len(faltan_trailers)}",
+            flush=True,
+        )
+        encontrados, sin_encontrar = await trailers.sincronizar(
+            sesion_bd, faltan_trailers, cliente_tmdb, avisar_trailers
+        )
+        print(f"Tráileres: {encontrados} encontrados y {sin_encontrar} sin tráiler en esta pasada")
+        con_trailer, sin_trailer = await trailers.resumen(sesion_bd)
+        print(f"En la base: {con_trailer} títulos con tráiler y {sin_trailer} sin tráiler")
     await motor.dispose()
 
     conteo: dict[str, int] = {}

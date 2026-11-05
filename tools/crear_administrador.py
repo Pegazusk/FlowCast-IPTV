@@ -84,7 +84,9 @@ async def principal() -> int:
 
 if __name__ == "__main__":
     if not sys.stdin.isatty():
-        print("Este comando hace preguntas: córrelo en tu propia Terminal (Terminal.app o PyCharm).")
+        print(
+            "Este comando hace preguntas: córrelo en tu propia Terminal (Terminal.app o PyCharm)."
+        )
         sys.exit(2)
     try:
         sys.exit(asyncio.run(principal()))

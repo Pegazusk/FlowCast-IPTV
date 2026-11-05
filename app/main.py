@@ -2,11 +2,14 @@ import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Annotated
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
+from starlette.types import Scope
 
 from app.config import configuracion
 from app.db import motor
@@ -18,13 +21,18 @@ from app.routers import (
     catalogo,
     conexiones,
     control_parental,
+    inicio,
     musica,
     perfiles,
+    personas,
     plataformas,
     reproduccion,
     resenas,
+    saltos,
+    subtitulos,
 )
 from app.routers.conexiones import cerrar_clientes
+from app.services import trailers
 from app.services.precalentar import precalentar
 
 
@@ -57,6 +65,7 @@ CABECERAS_DE_SEGURIDAD = {
     "Referrer-Policy": "no-referrer",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
 }
+PAGINAS_INCRUSTABLES = {"/trailer"}
 
 aplicacion.add_middleware(
     CORSMiddleware,
@@ -73,6 +82,8 @@ async def cabeceras_de_seguridad(
 ) -> Response:
     respuesta = await siguiente(peticion)
     for nombre, valor in CABECERAS_DE_SEGURIDAD.items():
+        if nombre == "X-Frame-Options" and peticion.url.path in PAGINAS_INCRUSTABLES:
+            continue
         respuesta.headers.setdefault(nombre, valor)
     return respuesta
 
@@ -88,13 +99,56 @@ aplicacion.include_router(musica.router)
 aplicacion.include_router(control_parental.router)
 aplicacion.include_router(administracion.router)
 aplicacion.include_router(plataformas.router)
+aplicacion.include_router(inicio.router)
+aplicacion.include_router(subtitulos.router)
+aplicacion.include_router(saltos.router)
+aplicacion.include_router(personas.router)
 
 PAGINA_ADMINISTRACION = Path(__file__).resolve().parent / "static" / "admin.html"
+PAGINA_TRAILER = Path(__file__).resolve().parent / "static" / "trailer.html"
+ARCHIVOS_DE_TELE = Path(__file__).resolve().parent / "static" / "tv"
+
+
+class ArchivosDeTele(StaticFiles):
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        respuesta = await super().get_response(path, scope)
+        if path.endswith("manifest.json"):
+            respuesta.headers["Cache-Control"] = "no-cache"
+        else:
+            respuesta.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return respuesta
+
+
+aplicacion.mount("/tv", ArchivosDeTele(directory=ARCHIVOS_DE_TELE, check_dir=False), name="tv")
 
 
 @aplicacion.get("/admin", include_in_schema=False)
 async def pagina_administracion() -> FileResponse:
     return FileResponse(PAGINA_ADMINISTRACION, headers={"Cache-Control": "no-store"})
+
+
+@aplicacion.get("/trailer", include_in_schema=False)
+async def pagina_trailer() -> FileResponse:
+    return FileResponse(
+        PAGINA_TRAILER,
+        headers={
+            "Referrer-Policy": "strict-origin-when-cross-origin",
+            "Cache-Control": "public, max-age=86400",
+        },
+    )
+
+
+@aplicacion.post("/trailer/fallo", include_in_schema=False)
+async def fallo_de_trailer(
+    sesion_bd: SesionBD,
+    v: Annotated[str, Query(pattern=r"^[\w-]{11}$")],
+    codigo: Annotated[str | None, Query(max_length=20)] = None,
+) -> dict[str, str | None]:
+    reemplazo = await trailers.reportar_fallo(sesion_bd, v, codigo)
+    return {
+        "video_id": reemplazo.video_id if reemplazo else None,
+        "idioma": reemplazo.idioma if reemplazo else None,
+    }
 
 
 @aplicacion.get("/salud", tags=["salud"])

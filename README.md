@@ -21,6 +21,7 @@ El catálogo (canales en vivo, películas y series) se lee del proveedor Xtream 
 - **Plataformas:** contenido organizado por plataforma de streaming, sincronizado cada día
 - **Control parental:** PIN y bloqueo de categorías para adultos
 - **Música:** biblioteca de audio propia
+- **Saltar intro y créditos:** tiempos por episodio consultados en [SkipDB](https://skipdb.tv), con respaldo en lo que aprende cada serie
 - **Administración:**
   - cuentas FlowCast: crear, editar, desactivar y eliminar
   - cuentas de proveedor: varias cuentas, una predeterminada y traspaso de usuarios al eliminar
@@ -71,6 +72,11 @@ Con `DOCUMENTACION_PUBLICA=true` en el `.env`, la documentación interactiva que
 uv run ruff check app
 uv run ruff format --check app
 ```
+
+## Datos de terceros
+
+- Tiempos de intro y créditos: [SkipDB](https://skipdb.tv) y sus colaboradores, bajo [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Se consultan en modo de solo lectura para mostrarlos durante la reproducción; no se copian a la base de datos de FlowCast.
+- Información de títulos: [TMDB](https://www.themoviedb.org). FlowCast usa la API de TMDB, pero TMDB no lo respalda ni lo certifica.
 
 ## Autores
 

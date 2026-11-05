@@ -13,18 +13,20 @@ from sqlalchemy import select
 
 from app import cifrado
 from app.deps import SesionBD, UsuarioActual
-from app.models import CategoriaBloqueada, ConexionXtream, CreditosSerie, Usuario
+from app.models import CategoriaBloqueada, ConexionXtream, CreditosSerie, IntroSerie, Usuario
 from app.routers.conexiones import (
     ClienteHTTP,
 )
 from app.schemas import catalogo as esquemas
-from app.services import cache, control_parental, titulos, tmdb, xtream
+from app.services import cache, control_parental, titulos, tmdb, trailers, xtream, youtube
 from app.services import categorias as categorias_unidas
 
 router = APIRouter(prefix="/conexiones/{conexion_id}", tags=["catalogo"])
 
 SEGUNDOS_LISTAS = 300
 SEGUNDOS_FICHAS = 900
+SEGUNDOS_EPISODIOS_TMDB = 24 * 3600
+SEGUNDOS_TRAILER = 7 * 24 * 3600
 SEGUNDOS_EPG = 300
 
 
@@ -476,7 +478,11 @@ async def listar_peliculas(
 
 @router.get("/peliculas/{pelicula_id}", response_model=esquemas.FichaPelicula)
 async def ver_pelicula(
-    contexto: ConexionPropia, cliente: ClienteHTTP, control: Control, pelicula_id: str
+    contexto: ConexionPropia,
+    cliente: ClienteHTTP,
+    control: Control,
+    sesion_bd: SesionBD,
+    pelicula_id: str,
 ) -> esquemas.FichaPelicula:
     ficha = await _consultar(
         contexto.clave("pelicula", pelicula_id),
@@ -488,7 +494,15 @@ async def ver_pelicula(
     control.exigir(bloqueada)
     modelo = esquemas.FichaPelicula.model_validate(ficha)
     modelo.pelicula = _modelos(esquemas.Pelicula, [ficha.pelicula], bloqueadas)[0]
-    modelo.clasificacion = await _clasificacion("pelicula", ficha.tmdb_id)
+    tmdb_id = ficha.tmdb_id or ficha.pelicula.tmdb_id
+    modelo.clasificacion, trailer, sinopsis, modelo.logo = await asyncio.gather(
+        _clasificacion("pelicula", tmdb_id),
+        _trailer(sesion_bd, "pelicula", ficha.trailer_youtube, tmdb_id, ficha.pelicula.nombre),
+        _sinopsis("pelicula", tmdb_id, modelo.sinopsis),
+        _logo("pelicula", tmdb_id),
+    )
+    modelo.sinopsis = sinopsis
+    _poner_trailer(modelo, trailer)
     return modelo
 
 
@@ -516,7 +530,11 @@ async def listar_series(
 
 @router.get("/series/{serie_id}", response_model=esquemas.FichaSerie)
 async def ver_serie(
-    contexto: ConexionPropia, cliente: ClienteHTTP, control: Control, serie_id: str
+    contexto: ConexionPropia,
+    cliente: ClienteHTTP,
+    control: Control,
+    sesion_bd: SesionBD,
+    serie_id: str,
 ) -> esquemas.FichaSerie:
     ficha = await _consultar(
         contexto.clave("serie", serie_id),
@@ -528,8 +546,114 @@ async def ver_serie(
     control.exigir(bloqueada)
     modelo = esquemas.FichaSerie.model_validate(ficha)
     modelo.serie = _modelos(esquemas.Serie, [ficha.serie], bloqueadas)[0]
-    modelo.clasificacion = await _clasificacion("serie", getattr(ficha.serie, "tmdb_id", None))
+    tmdb_id = await _tmdb_de_serie(contexto, cliente, ficha.serie)
+    modelo.clasificacion, trailer, _, sinopsis, modelo.logo = await asyncio.gather(
+        _clasificacion("serie", tmdb_id),
+        _trailer(sesion_bd, "serie", ficha.trailer_youtube, tmdb_id, ficha.serie.nombre),
+        _nombrar_episodios(modelo.temporadas, tmdb_id),
+        _sinopsis("serie", tmdb_id, modelo.serie.sinopsis),
+        _logo("serie", tmdb_id),
+    )
+    modelo.serie.sinopsis = sinopsis
+    _poner_trailer(modelo, trailer)
     return modelo
+
+
+async def _tmdb_de_serie(contexto: ContextoConexion, cliente: Any, serie: Any) -> str | None:
+    if getattr(serie, "tmdb_id", None) or not tmdb.disponible():
+        return getattr(serie, "tmdb_id", None)
+    try:
+        todas = await _lista_completa(contexto, cliente, "serie")
+    except HTTPException:
+        return None
+    encontrada = next((s for s in todas if s.id == serie.id), None)
+    return getattr(encontrada, "tmdb_id", None)
+
+
+async def _nombrar_episodios(temporadas: list[esquemas.Temporada], tmdb_id: str | None) -> None:
+    de_tmdb: list[dict[int, tmdb.EpisodioTmdb]] = [{} for _ in temporadas]
+    if tmdb_id and tmdb.disponible():
+        de_tmdb = await asyncio.gather(
+            *(
+                cache.obtener_o_calcular(
+                    f"tmdb:episodios:{tmdb_id}:{temporada.numero}",
+                    lambda numero=temporada.numero: tmdb.episodios_temporada(tmdb_id, numero),
+                    SEGUNDOS_EPISODIOS_TMDB,
+                )
+                for temporada in temporadas
+            )
+        )
+    for temporada, extras in zip(temporadas, de_tmdb, strict=True):
+        for episodio in temporada.episodios:
+            extra = extras.get(episodio.numero)
+            propio = titulos.nombre_de_episodio(episodio.titulo)
+            if extra and extra.nombre and (extra.idioma_nombre == "es-MX" or not propio):
+                episodio.titulo = extra.nombre
+            else:
+                episodio.titulo = propio or f"Episodio {episodio.numero}"
+            if extra:
+                episodio.sinopsis = episodio.sinopsis or extra.sinopsis
+                episodio.imagen = episodio.imagen or extra.imagen
+
+
+def _poner_trailer(
+    modelo: esquemas.FichaPelicula | esquemas.FichaSerie, trailer: tmdb.Trailer | None
+) -> None:
+    modelo.trailer_youtube = trailer.video_id if trailer else None
+    modelo.trailer_idioma = trailer.idioma if trailer else None
+
+
+async def _trailer(
+    sesion_bd: Any,
+    tipo: str,
+    del_proveedor: str | None,
+    tmdb_id: str | None,
+    nombre: str | None = None,
+) -> tmdb.Trailer | None:
+    propio = youtube.id_de_video(del_proveedor)
+    if (
+        propio
+        and await _se_puede_incrustar(propio)
+        and propio not in await trailers.no_incrustables(sesion_bd)
+    ):
+        return tmdb.Trailer(video_id=propio, idioma=None)
+    return await trailers.obtener(sesion_bd, tipo, tmdb_id, nombre)
+
+
+async def _se_puede_incrustar(video_id: str) -> bool:
+    return await cache.obtener_o_calcular(
+        f"youtube:incrustable:{video_id}",
+        lambda: _incrustable(video_id),
+        SEGUNDOS_TRAILER,
+    )
+
+
+async def _incrustable(video_id: str) -> bool:
+    return await youtube.se_puede_incrustar(video_id) is not False
+
+
+async def _logo(tipo: str, tmdb_id: str | None) -> str | None:
+    if not tmdb_id or not tmdb.disponible():
+        return None
+    return (
+        await cache.obtener_o_calcular(
+            f"tmdb:logotipo:{tipo}:{tmdb_id}", lambda: tmdb.logo(tipo, tmdb_id), SEGUNDOS_ELENCO
+        )
+        or None
+    )
+
+
+async def _sinopsis(tipo: str, tmdb_id: str | None, propia: str | None) -> str | None:
+    if propia or not tmdb_id or not tmdb.disponible():
+        return propia
+    return (
+        await cache.obtener_o_calcular(
+            f"tmdb:sinopsis:{tipo}:{tmdb_id}",
+            lambda: tmdb.sinopsis(tipo, tmdb_id),
+            SEGUNDOS_ELENCO,
+        )
+        or None
+    )
 
 
 async def _clasificacion(tipo: str, tmdb_id: str | None) -> str | None:
@@ -567,6 +691,40 @@ async def guardar_creditos(
         guardado.actualizado_en = datetime.now(UTC)
     await sesion_bd.commit()
     return esquemas.CreditosSerie(segundos=guardado.segundos)
+
+
+INTRO_MINIMA = 10
+INTRO_MAXIMA = 300
+
+
+@router.get("/series/{serie_id}/intro", response_model=esquemas.IntroSerie)
+async def ver_intro(
+    contexto: ConexionPropia, sesion_bd: SesionBD, serie_id: str
+) -> esquemas.IntroSerie:
+    guardado = await sesion_bd.get(IntroSerie, (contexto.conexion.huella, serie_id))
+    if guardado is None:
+        return esquemas.IntroSerie()
+    return esquemas.IntroSerie(inicio=guardado.inicio, fin=guardado.fin)
+
+
+@router.put("/series/{serie_id}/intro", response_model=esquemas.IntroSerie)
+async def guardar_intro(
+    datos: esquemas.IntroSerie, contexto: ConexionPropia, sesion_bd: SesionBD, serie_id: str
+) -> esquemas.IntroSerie:
+    if datos.inicio is None or datos.fin is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Faltan inicio y fin")
+    if not INTRO_MINIMA <= datos.fin - datos.inicio <= INTRO_MAXIMA:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Duración inválida")
+    huella = contexto.conexion.huella
+    guardado = await sesion_bd.get(IntroSerie, (huella, serie_id))
+    if guardado is None:
+        guardado = IntroSerie(huella=huella, serie_id=serie_id, inicio=datos.inicio, fin=datos.fin)
+        sesion_bd.add(guardado)
+    else:
+        guardado.inicio, guardado.fin = datos.inicio, datos.fin
+        guardado.actualizado_en = datetime.now(UTC)
+    await sesion_bd.commit()
+    return esquemas.IntroSerie(inicio=guardado.inicio, fin=guardado.fin)
 
 
 def _sin_duplicados(elementos: list[Any]) -> list[Any]:

@@ -1,6 +1,6 @@
 import base64
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any, Literal
 from urllib.parse import quote, urlsplit
@@ -219,6 +219,16 @@ class Episodio:
     imagen: str | None
     sinopsis: str | None
     duracion_segundos: int | None
+    copias: tuple[tuple[str, str | None], ...] = ()
+
+    @property
+    def alternos(self) -> list[str]:
+        return [copia_id for copia_id, _ in self.copias]
+
+    def extension_de(self, episodio_id: str) -> str | None:
+        if episodio_id == self.id:
+            return self.extension
+        return next((ext for copia_id, ext in self.copias if copia_id == episodio_id), None)
 
 
 @dataclass(frozen=True)
@@ -372,9 +382,9 @@ async def obtener_ficha_serie(
                 numero=numero,
                 nombre=_texto(meta.get("name")),
                 portada=_texto(meta.get("cover") or meta.get("cover_big")),
-                episodios=[
-                    _episodio_desde(e, numero) for e in episodios_crudos if isinstance(e, dict)
-                ],
+                episodios=_sin_copias(
+                    [_episodio_desde(e, numero) for e in episodios_crudos if isinstance(e, dict)]
+                ),
             )
         )
     temporadas.sort(key=lambda t: t.numero)
@@ -480,6 +490,40 @@ def _episodio_desde(e: dict[str, Any], temporada: int) -> Episodio:
         sinopsis=_texto(info.get("plot")),
         duracion_segundos=_entero(info.get("duration_secs")),
     )
+
+
+def _calidad_episodio(episodio: Episodio) -> tuple:
+    return (
+        bool(episodio.duracion_segundos),
+        bool(episodio.imagen),
+        bool(episodio.sinopsis),
+        _entero(episodio.id) or 0,
+    )
+
+
+def _sin_copias(episodios: list[Episodio]) -> list[Episodio]:
+    copias: dict[int, list[Episodio]] = {}
+    resultado: list[Episodio] = []
+    for episodio in episodios:
+        if episodio.numero <= 0:
+            resultado.append(episodio)
+        elif episodio.numero in copias:
+            copias[episodio.numero].append(episodio)
+        else:
+            copias[episodio.numero] = [episodio]
+            resultado.append(episodio)
+    unicos = []
+    for episodio in resultado:
+        grupo = copias.get(episodio.numero) if episodio.numero > 0 else None
+        if not grupo or len(grupo) == 1:
+            unicos.append(episodio)
+            continue
+        mejor = max(grupo, key=_calidad_episodio)
+        unicos.append(
+            replace(mejor, copias=tuple((e.id, e.extension) for e in grupo if e is not mejor))
+        )
+    unicos.sort(key=lambda e: (e.numero <= 0, e.numero))
+    return unicos
 
 
 def _iterar_temporadas(episodios: Any) -> list[tuple[Any, list[Any]]]:

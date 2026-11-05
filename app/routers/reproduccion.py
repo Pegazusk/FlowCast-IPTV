@@ -138,7 +138,7 @@ async def reproducir_episodio(
                 e
                 for temporada in ficha.temporadas
                 for e in temporada.episodios
-                if e.id == episodio_id
+                if episodio_id in (e.id, *e.alternos)
             ),
             None,
         )
@@ -146,7 +146,7 @@ async def reproducir_episodio(
             raise HTTPException(
                 status.HTTP_404_NOT_FOUND, detail="Ese episodio no pertenece a la serie"
             )
-        extension = episodio.extension or EXTENSION_POR_DEFECTO
+        extension = episodio.extension_de(episodio_id) or EXTENSION_POR_DEFECTO
     if detectar:
         extension = await _extension_real(
             contexto, cliente, "episodio", episodio_id, extension, xtream.url_episodio

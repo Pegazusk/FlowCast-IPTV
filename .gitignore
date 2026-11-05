@@ -16,3 +16,5 @@ tools/medios/
 tmp/
 *.log
 logs/
+
+app/static/tv/

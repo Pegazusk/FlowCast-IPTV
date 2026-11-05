@@ -61,6 +61,8 @@ class FichaPelicula(_Esquema):
     trailer_youtube: str | None
     tmdb_id: str | None
     clasificacion: str | None = None
+    trailer_idioma: str | None = None
+    logo: str | None = None
 
 
 class Serie(_Esquema):
@@ -89,6 +91,7 @@ class Episodio(_Esquema):
     imagen: str | None
     sinopsis: str | None
     duracion_segundos: int | None
+    alternos: list[str] = []
 
 
 class Temporada(_Esquema):
@@ -106,6 +109,8 @@ class FichaSerie(_Esquema):
     trailer_youtube: str | None
     temporadas: list[Temporada]
     clasificacion: str | None = None
+    trailer_idioma: str | None = None
+    logo: str | None = None
 
 
 class ProgramaEpg(_Esquema):
@@ -143,3 +148,8 @@ class Elenco(_Esquema):
 
 class CreditosSerie(BaseModel):
     segundos: float | None = Field(default=None, ge=10, le=900)
+
+
+class IntroSerie(BaseModel):
+    inicio: float | None = Field(default=None, ge=0, le=900)
+    fin: float | None = Field(default=None, ge=10, le=1200)

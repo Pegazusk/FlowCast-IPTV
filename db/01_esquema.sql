@@ -167,6 +167,31 @@ CREATE TABLE disponibilidad_tmdb (
     PRIMARY KEY (tipo_contenido, tmdb_id)
 );
 CREATE INDEX disponibilidad_tmdb_plataformas_idx ON disponibilidad_tmdb USING gin (plataformas);
+
+CREATE TABLE trailer_tmdb (
+    tipo_contenido varchar(10) NOT NULL CHECK (tipo_contenido IN ('pelicula', 'serie')),
+    referencia     text        NOT NULL,
+    video_id       text,
+    idioma         text,
+    consultado_en  timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (tipo_contenido, referencia)
+);
+
+CREATE TABLE subtitulo_externo (
+    tipo_contenido varchar(10) NOT NULL CHECK (tipo_contenido IN ('pelicula', 'episodio')),
+    referencia     text        NOT NULL,
+    idioma         varchar(10) NOT NULL,
+    archivo_id     text,
+    lineas         jsonb,
+    consultado_en  timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (tipo_contenido, referencia, idioma)
+);
+
+CREATE TABLE video_no_incrustable (
+    video_id      text        PRIMARY KEY,
+    codigo        text,
+    registrado_en timestamptz NOT NULL DEFAULT now()
+);
 COMMIT;
 
 CREATE TABLE creditos_serie (
@@ -175,6 +200,15 @@ CREATE TABLE creditos_serie (
     segundos       real        NOT NULL,
     actualizado_en timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (conexion_id, serie_id)
+);
+
+CREATE TABLE intro_serie (
+    huella         text        NOT NULL,
+    serie_id       text        NOT NULL,
+    inicio         real        NOT NULL,
+    fin            real        NOT NULL,
+    actualizado_en timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (huella, serie_id)
 );
 
 CREATE TABLE pistas_serie (

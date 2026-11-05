@@ -28,6 +28,37 @@ DDL = [
     )""",
     """ALTER TABLE conexion_xtream ADD COLUMN IF NOT EXISTS cuenta_proveedor_id uuid
         REFERENCES cuenta_proveedor(id) ON DELETE SET NULL""",
+    """CREATE TABLE IF NOT EXISTS trailer_tmdb (
+        tipo_contenido varchar(10) NOT NULL CHECK (tipo_contenido IN ('pelicula', 'serie')),
+        referencia     text        NOT NULL,
+        video_id       text,
+        idioma         text,
+        consultado_en  timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (tipo_contenido, referencia)
+    )""",
+    """CREATE TABLE IF NOT EXISTS video_no_incrustable (
+        video_id      text        PRIMARY KEY,
+        codigo        text,
+        registrado_en timestamptz NOT NULL DEFAULT now()
+    )""",
+    """CREATE TABLE IF NOT EXISTS subtitulo_externo (
+        tipo_contenido varchar(10) NOT NULL CHECK (tipo_contenido IN ('pelicula', 'episodio')),
+        referencia     text        NOT NULL,
+        idioma         varchar(10) NOT NULL,
+        archivo_id     text,
+        lineas         jsonb,
+        consultado_en  timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (tipo_contenido, referencia, idioma)
+    )""",
+    """CREATE TABLE IF NOT EXISTS intro_serie (
+        huella         text        NOT NULL,
+        serie_id       text        NOT NULL,
+        inicio         real        NOT NULL,
+        fin            real        NOT NULL,
+        actualizado_en timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (huella, serie_id)
+    )""",
+    "DELETE FROM trailer_tmdb WHERE consultado_en < '2026-11-03 06:00:00+00'",
 ]
 
 
@@ -42,7 +73,9 @@ async def migrar() -> None:
             configuracion.conexion_inicial_usuario,
         )
     async with FabricaSesiones() as sesion_bd:
-        cuentas = {c.huella: c for c in (await sesion_bd.execute(select(CuentaProveedor))).scalars()}
+        cuentas = {
+            c.huella: c for c in (await sesion_bd.execute(select(CuentaProveedor))).scalars()
+        }
         conexiones = (await sesion_bd.execute(select(ConexionXtream))).scalars().all()
         creadas = ligadas = 0
         for conexion in conexiones:
@@ -50,7 +83,9 @@ async def migrar() -> None:
             if cuenta is None:
                 es_predeterminada = conexion.huella == huella_predeterminada
                 cuenta = CuentaProveedor(
-                    etiqueta=(configuracion.conexion_inicial_etiqueta if es_predeterminada else None)
+                    etiqueta=(
+                        configuracion.conexion_inicial_etiqueta if es_predeterminada else None
+                    )
                     or conexion.etiqueta
                     or urlsplit(conexion.url_base).hostname
                     or "Proveedor",
@@ -73,8 +108,10 @@ async def migrar() -> None:
         await sesion_bd.commit()
         print(f"Cuentas de proveedor creadas: {creadas}; conexiones ligadas: {ligadas}")
         for cuenta in cuentas.values():
-            print(f" - {cuenta.etiqueta} ({urlsplit(cuenta.url_base).hostname})"
-                  f"{' · predeterminada' if cuenta.predeterminada else ''}")
+            print(
+                f" - {cuenta.etiqueta} ({urlsplit(cuenta.url_base).hostname})"
+                f"{' · predeterminada' if cuenta.predeterminada else ''}"
+            )
     await motor.dispose()
 
 

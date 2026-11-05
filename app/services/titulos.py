@@ -56,6 +56,9 @@ _PREFIJO_CON_ESPACIO = re.compile(r"^\s*(sub|esp|eng|cas|lat|dual)\s+", re.IGNOR
 _PARENTESIS_FINAL = re.compile(r"\s*[\(\[]([^()\[\]]{1,25})[\)\]]\s*$")
 _CALIDAD_SUELTA = re.compile(r"\s+(\d{3,4}p|4k|hd|hdts|cam)\s*$", re.IGNORECASE)
 _ANIO = re.compile(r"^(19\d{2}|20\d{2})$")
+_CODIGO_EPISODIO = re.compile(r"\bS\d{1,2}\s*E\d{1,4}\b", re.IGNORECASE)
+_NOMBRE_GENERICO = re.compile(r"^(episodio|episode|cap[ií]tulo|cap\.?|ep\.?)\s*\d+$", re.IGNORECASE)
+_SEPARADORES = " -–—:|.·"
 
 
 @dataclass(frozen=True)
@@ -147,3 +150,22 @@ def agrupar(elementos: list[Any]) -> list[Grupo]:
         grupo.versiones.sort(key=lambda version: _prioridad(version[1].idioma))
         grupo.titulo = grupo.versiones[0][1]
     return grupos
+
+
+def es_nombre_generico(nombre: str) -> bool:
+    return bool(_NOMBRE_GENERICO.match(nombre.strip()))
+
+
+def nombre_de_episodio(titulo: str | None) -> str | None:
+    if not titulo:
+        return None
+    texto = titulo.strip()
+    codigos = list(_CODIGO_EPISODIO.finditer(texto))
+    if codigos:
+        if len(codigos) > 1:
+            return None
+        texto = texto[codigos[0].end() :].strip(_SEPARADORES)
+    texto = texto.strip()
+    if not texto or es_nombre_generico(texto):
+        return None
+    return texto

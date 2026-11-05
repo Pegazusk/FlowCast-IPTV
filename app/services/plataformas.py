@@ -24,7 +24,8 @@ REGLAS = (
     ("paramount", "Paramount+", lambda n: "paramount" in n),
     ("disney", "Disney+", lambda n: "disney" in n or n.startswith("star+") or n == "star plus"),
     ("max", "Max", lambda n: n in ("max", "hbo max") or n.startswith(("max ", "hbo"))),
-    ("apple", "Apple TV+", lambda n: "apple tv" in n),
+    ("mgm", "MGM+", lambda n: n.startswith(("mgm+", "mgm plus"))),
+    ("apple", "Apple TV+", lambda n: n.startswith("apple tv")),
     ("prime", "Prime Video", lambda n: "amazon prime video" in n or n == "prime video"),
     ("vix", "ViX", lambda n: n.startswith("vix")),
     ("claro", "Claro video", lambda n: "claro video" in n),
@@ -32,6 +33,11 @@ REGLAS = (
     ("mubi", "MUBI", lambda n: n.startswith("mubi")),
     ("pluto", "Pluto TV", lambda n: "pluto tv" in n),
     ("mercadoplay", "Mercado Play", lambda n: "mercado play" in n),
+    ("tubi", "Tubi", lambda n: n.startswith("tubi")),
+    ("universal", "Universal+", lambda n: n.startswith(("universal+", "universal plus"))),
+    ("plex", "Plex", lambda n: n.startswith("plex")),
+    ("lionsgate", "Lionsgate+", lambda n: n.startswith("lionsgate")),
+    ("sonyone", "Sony One", lambda n: n.startswith("sony one")),
 )
 
 
