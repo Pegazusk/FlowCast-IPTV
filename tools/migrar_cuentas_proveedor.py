@@ -59,6 +59,28 @@ DDL = [
         PRIMARY KEY (huella, serie_id)
     )""",
     "DELETE FROM trailer_tmdb WHERE consultado_en < '2026-11-03 06:00:00+00'",
+    """CREATE TABLE IF NOT EXISTS evento_reproduccion (
+        id                  bigserial    PRIMARY KEY,
+        usuario_id          uuid         NOT NULL REFERENCES usuario(id) ON DELETE CASCADE,
+        perfil_id           uuid         REFERENCES perfil(id) ON DELETE SET NULL,
+        conexion_id         uuid         REFERENCES conexion_xtream(id) ON DELETE SET NULL,
+        cuenta_proveedor_id uuid         REFERENCES cuenta_proveedor(id) ON DELETE SET NULL,
+        resultado           varchar(12)  NOT NULL CHECK (resultado IN ('inicio', 'falla')),
+        tipo_contenido      varchar(10)  NOT NULL CHECK (tipo_contenido IN ('en_vivo', 'pelicula', 'episodio')),
+        contenido_id        text         NOT NULL,
+        serie_id            text,
+        titulo              text,
+        detalle             text,
+        dispositivo         varchar(20)  NOT NULL,
+        modelo              text,
+        version_app         varchar(40),
+        codigo_error        varchar(60),
+        mensaje             text,
+        segundos_inicio     real,
+        creado_en           timestamptz  NOT NULL DEFAULT now()
+    )""",
+    """CREATE INDEX IF NOT EXISTS evento_reproduccion_creado
+        ON evento_reproduccion (creado_en)""",
 ]
 
 

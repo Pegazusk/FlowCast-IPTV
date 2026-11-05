@@ -275,6 +275,112 @@
             color: var(--acento);
         }
 
+        .resumen-tarjetas {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 12px;
+            margin-bottom: 16px;
+        }
+
+        .resumen-tarjeta {
+            padding: 16px;
+            border-radius: 12px;
+            background: var(--tarjeta);
+            border: 1px solid var(--borde);
+        }
+
+        .resumen-tarjeta .cifra {
+            font-size: 30px;
+            font-weight: 800;
+        }
+
+        .resumen-tarjeta .cifra.mala {
+            color: var(--peligro);
+        }
+
+        .resumen-rejilla {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+            gap: 16px;
+            margin-bottom: 16px;
+        }
+
+        .resumen-bloque {
+            padding: 16px;
+            border-radius: 12px;
+            background: var(--tarjeta);
+            border: 1px solid var(--borde);
+            overflow-x: auto;
+        }
+
+        .resumen-bloque h3 {
+            margin: 0 0 12px;
+            font-size: 16px;
+        }
+
+        .grafica {
+            display: flex;
+            align-items: flex-end;
+            gap: 3px;
+            height: 140px;
+        }
+
+        .grafica-columna {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-end;
+            align-items: center;
+            min-width: 10px;
+            height: 100%;
+        }
+
+        .grafica-barra {
+            width: 100%;
+            min-height: 1px;
+            border-radius: 3px 3px 0 0;
+            background: var(--acento);
+        }
+
+        .grafica-barra.falla {
+            background: var(--peligro);
+        }
+
+        .grafica-pila {
+            display: flex;
+            flex-direction: column-reverse;
+            width: 100%;
+            height: 100%;
+            justify-content: flex-start;
+        }
+
+        .grafica-eje {
+            margin-top: 4px;
+            color: var(--texto-secundario);
+            font-size: 10px;
+            white-space: nowrap;
+        }
+
+        .leyenda {
+            margin-top: 8px;
+            color: var(--texto-secundario);
+            font-size: 12px;
+        }
+
+        .leyenda span::before {
+            content: "";
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            margin: 0 6px 0 12px;
+            border-radius: 2px;
+            background: var(--acento);
+        }
+
+        .leyenda span.falla::before {
+            background: var(--peligro);
+        }
+
         .etiqueta.roja {
             background: rgba(255, 107, 107, 0.15);
             color: var(--peligro);
@@ -402,7 +508,70 @@
             <nav class="pestanas">
                 <button class="pestana activa" type="button" data-pestana="usuarios">Cuentas FlowCast</button>
                 <button class="pestana" type="button" data-pestana="proveedores">Cuentas de proveedor</button>
+                <button class="pestana" type="button" data-pestana="reproduccion">Reproducción</button>
             </nav>
+            <section id="vista-reproduccion" class="oculta">
+                <div class="barra">
+                    <h2>Reproducción</h2>
+                    <span class="espacio"></span>
+                    <select id="reproduccion-dias" style="width: auto">
+                        <option value="1">Último día</option>
+                        <option value="7" selected>Últimos 7 días</option>
+                        <option value="30">Últimos 30 días</option>
+                        <option value="90">Últimos 90 días</option>
+                    </select>
+                    <button id="boton-actualizar-reproduccion" class="boton" type="button">Actualizar</button>
+                </div>
+                <p id="reproduccion-error" class="error"></p>
+                <div id="reproduccion-tarjetas" class="resumen-tarjetas"></div>
+                <div class="resumen-rejilla">
+                    <div class="resumen-bloque">
+                        <h3>Reproducciones por hora del día</h3>
+                        <div id="grafica-horas" class="grafica"></div>
+                    </div>
+                    <div class="resumen-bloque">
+                        <h3>Reproducciones y fallas por día</h3>
+                        <div id="grafica-dias" class="grafica"></div>
+                        <div class="leyenda"><span>Reproducciones</span><span class="falla">Fallas</span></div>
+                    </div>
+                </div>
+                <div class="resumen-rejilla">
+                    <div class="resumen-bloque">
+                        <h3>Dispositivos</h3>
+                        <table><thead><tr><th>Dispositivo</th><th>Reproducciones</th><th>Fallas</th></tr></thead><tbody id="tabla-dispositivos"></tbody></table>
+                    </div>
+                    <div class="resumen-bloque">
+                        <h3>Usuarios</h3>
+                        <table><thead><tr><th>Usuario</th><th>Reproducciones</th><th>Fallas</th><th>Último uso</th></tr></thead><tbody id="tabla-uso-usuarios"></tbody></table>
+                    </div>
+                    <div class="resumen-bloque">
+                        <h3>Lo más visto</h3>
+                        <table><thead><tr><th>Título</th><th>Tipo</th><th>Veces</th></tr></thead><tbody id="tabla-mas-vistos"></tbody></table>
+                    </div>
+                    <div class="resumen-bloque">
+                        <h3>Lo que más falla</h3>
+                        <table><thead><tr><th>Título</th><th>Tipo</th><th>Fallas</th></tr></thead><tbody id="tabla-mas-fallas"></tbody></table>
+                    </div>
+                </div>
+                <div class="resumen-bloque">
+                    <h3>Fallas recientes</h3>
+                    <div class="tabla-contenedor">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Cuándo</th>
+                                    <th>Usuario</th>
+                                    <th>Dispositivo</th>
+                                    <th>Contenido</th>
+                                    <th>Qué pasó</th>
+                                    <th>Cuenta</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tabla-fallas"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
             <section id="vista-proveedores" class="oculta">
                 <div class="barra">
                     <h2 id="titulo-proveedores">Cuentas de proveedor</h2>
@@ -766,8 +935,11 @@
             document.querySelectorAll(".pestana").forEach((pestana) => pestana.classList.toggle("activa", pestana.dataset.pestana === nombre));
             $("vista-usuarios").classList.toggle("oculta", nombre !== "usuarios");
             $("vista-proveedores").classList.toggle("oculta", nombre !== "proveedores");
+            $("vista-reproduccion").classList.toggle("oculta", nombre !== "reproduccion");
             if (nombre === "proveedores") {
                 cargarCuentas();
+            } else if (nombre === "reproduccion") {
+                cargarReproduccion();
             }
         }
 
@@ -1218,6 +1390,173 @@
                 }
             });
         });
+
+        const nombresDispositivo = { tizen: "Samsung", webos: "LG", windows: "Windows", android: "Android", navegador: "Navegador" };
+        const nombresTipo = { en_vivo: "Canal", pelicula: "Película", episodio: "Serie" };
+
+        function filaDeTabla(cuerpo, valores) {
+            const fila = document.createElement("tr");
+            valores.forEach((valor) => {
+                if (Array.isArray(valor)) {
+                    celda(fila, valor[0], valor[1]);
+                } else {
+                    celda(fila, valor === null || valor === undefined ? "" : String(valor));
+                }
+            });
+            cuerpo.appendChild(fila);
+            return fila;
+        }
+
+        function tablaVacia(cuerpo, columnas) {
+            const fila = document.createElement("tr");
+            const td = document.createElement("td");
+            td.colSpan = columnas;
+            td.className = "secundario";
+            td.textContent = "Sin datos en este periodo";
+            fila.appendChild(td);
+            cuerpo.appendChild(fila);
+        }
+
+        function tarjeta(titulo, cifra, detalle, mala) {
+            const contenedor = document.createElement("div");
+            contenedor.className = "resumen-tarjeta";
+            const nombre = document.createElement("div");
+            nombre.className = "secundario";
+            nombre.textContent = titulo;
+            const valor = document.createElement("div");
+            valor.className = mala ? "cifra mala" : "cifra";
+            valor.textContent = cifra;
+            contenedor.append(nombre, valor);
+            if (detalle) {
+                const nota = document.createElement("div");
+                nota.className = "secundario";
+                nota.textContent = detalle;
+                contenedor.appendChild(nota);
+            }
+            $("reproduccion-tarjetas").appendChild(contenedor);
+        }
+
+        function columnaDeGrafica(contenedor, valores, maximo, eje, titulo) {
+            const columna = document.createElement("div");
+            columna.className = "grafica-columna";
+            columna.title = titulo;
+            const pila = document.createElement("div");
+            pila.className = "grafica-pila";
+            valores.forEach(([valor, clase]) => {
+                const barra = document.createElement("div");
+                barra.className = `grafica-barra ${clase || ""}`;
+                barra.style.height = `${maximo ? (valor / maximo) * 100 : 0}%`;
+                pila.appendChild(barra);
+            });
+            const etiquetaEje = document.createElement("div");
+            etiquetaEje.className = "grafica-eje";
+            etiquetaEje.textContent = eje;
+            columna.append(pila, etiquetaEje);
+            contenedor.appendChild(columna);
+        }
+
+        function pintarResumen(resumen) {
+            $("reproduccion-tarjetas").textContent = "";
+            const total = resumen.inicios + resumen.fallas;
+            const tasa = total ? Math.round((resumen.fallas / total) * 1000) / 10 : 0;
+            tarjeta("Reproducciones", resumen.inicios.toLocaleString("es-MX"));
+            tarjeta("Fallas", resumen.fallas.toLocaleString("es-MX"), `${tasa} % de los intentos`, tasa >= 10);
+            tarjeta("Arranque promedio", resumen.segundos_inicio_promedio === null ? "—" : `${resumen.segundos_inicio_promedio} s`, "Desde que se pide hasta que se ve");
+
+            const horas = $("grafica-horas");
+            horas.textContent = "";
+            const maximoHora = Math.max(0, ...resumen.por_hora);
+            resumen.por_hora.forEach((veces, hora) => {
+                columnaDeGrafica(horas, [[veces]], maximoHora, hora % 3 === 0 ? `${hora}h` : "", `${hora}:00 · ${veces} reproducciones`);
+            });
+
+            const dias = $("grafica-dias");
+            dias.textContent = "";
+            const maximoDia = Math.max(0, ...resumen.por_dia.map((dia) => dia.inicios + dia.fallas));
+            const salto = Math.ceil(resumen.por_dia.length / 10);
+            resumen.por_dia.forEach((dia, indice) => {
+                const [, mes, numero] = dia.fecha.split("-");
+                columnaDeGrafica(
+                    dias,
+                    [[dia.inicios], [dia.fallas, "falla"]],
+                    maximoDia,
+                    indice % salto === 0 ? `${numero}/${mes}` : "",
+                    `${numero}/${mes} · ${dia.inicios} reproducciones, ${dia.fallas} fallas`
+                );
+            });
+            if (!resumen.por_dia.length) {
+                dias.textContent = "Sin datos en este periodo";
+            }
+
+            const dispositivos = $("tabla-dispositivos");
+            dispositivos.textContent = "";
+            resumen.por_dispositivo.forEach((d) => filaDeTabla(dispositivos, [nombresDispositivo[d.dispositivo] || d.dispositivo, d.inicios, d.fallas]));
+            if (!resumen.por_dispositivo.length) {
+                tablaVacia(dispositivos, 3);
+            }
+
+            const uso = $("tabla-uso-usuarios");
+            uso.textContent = "";
+            resumen.por_usuario.forEach((u) => filaDeTabla(uso, [u.usuario, u.inicios, u.fallas, haceCuanto(u.ultimo_uso_en)]));
+            if (!resumen.por_usuario.length) {
+                tablaVacia(uso, 4);
+            }
+
+            const vistos = $("tabla-mas-vistos");
+            vistos.textContent = "";
+            resumen.mas_vistos.forEach((c) => filaDeTabla(vistos, [c.titulo, nombresTipo[c.tipo_contenido] || c.tipo_contenido, c.veces]));
+            if (!resumen.mas_vistos.length) {
+                tablaVacia(vistos, 3);
+            }
+
+            const fallas = $("tabla-mas-fallas");
+            fallas.textContent = "";
+            resumen.mas_fallas.forEach((c) => filaDeTabla(fallas, [[c.titulo, c.ultimo_error || ""], nombresTipo[c.tipo_contenido] || c.tipo_contenido, c.veces]));
+            if (!resumen.mas_fallas.length) {
+                tablaVacia(fallas, 3);
+            }
+        }
+
+        function pintarFallas(eventos) {
+            const cuerpo = $("tabla-fallas");
+            cuerpo.textContent = "";
+            eventos.forEach((evento) => {
+                const fila = document.createElement("tr");
+                celda(fila, haceCuanto(evento.creado_en), fechaYHora(evento.creado_en));
+                celda(fila, evento.usuario || "", evento.perfil ? `Perfil: ${evento.perfil}` : "");
+                celda(fila, nombresDispositivo[evento.dispositivo] || evento.dispositivo, [evento.modelo, evento.version_app ? `v${evento.version_app}` : ""].filter(Boolean).join(" · "));
+                celda(fila, evento.titulo || evento.contenido_id, [nombresTipo[evento.tipo_contenido], evento.detalle].filter(Boolean).join(" · "));
+                const que = celda(fila, "");
+                que.textContent = evento.mensaje || "";
+                const codigo = document.createElement("div");
+                codigo.className = "secundario";
+                codigo.textContent = evento.codigo_error || "";
+                que.appendChild(codigo);
+                celda(fila, evento.cuenta || "");
+                cuerpo.appendChild(fila);
+            });
+            if (!eventos.length) {
+                tablaVacia(cuerpo, 6);
+            }
+        }
+
+        async function cargarReproduccion() {
+            const dias = $("reproduccion-dias").value;
+            try {
+                const [resumen, eventos] = await Promise.all([
+                    api(`/admin/api/reproduccion/resumen?dias=${dias}`),
+                    api(`/admin/api/reproduccion/fallas?dias=${dias}&limite=200`)
+                ]);
+                $("reproduccion-error").textContent = "";
+                pintarResumen(resumen);
+                pintarFallas(eventos);
+            } catch (error) {
+                $("reproduccion-error").textContent = error.message;
+            }
+        }
+
+        $("reproduccion-dias").addEventListener("change", cargarReproduccion);
+        $("boton-actualizar-reproduccion").addEventListener("click", cargarReproduccion);
 
         if (sesion) {
             mostrarPanel();
