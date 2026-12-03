@@ -22,6 +22,7 @@ from app.routers import (
     conexiones,
     control_parental,
     eventos,
+    guia,
     inicio,
     musica,
     perfiles,
@@ -105,6 +106,7 @@ aplicacion.include_router(subtitulos.router)
 aplicacion.include_router(saltos.router)
 aplicacion.include_router(personas.router)
 aplicacion.include_router(eventos.router)
+aplicacion.include_router(guia.router)
 
 PAGINA_ADMINISTRACION = Path(__file__).resolve().parent / "static" / "admin.html"
 PAGINA_TRAILER = Path(__file__).resolve().parent / "static" / "trailer.html"
