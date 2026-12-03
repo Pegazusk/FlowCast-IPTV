@@ -194,10 +194,19 @@ async def _asignar_proveedor(
     cuenta = await _resolver_cuenta(sesion_bd, datos)
     info = await _validar(cuenta, cliente)
     cuenta.actualizar_desde_info(info)
-    anteriores = select(ConexionXtream.id).where(ConexionXtream.usuario_id == usuario.id)
-    for (conexion_id,) in (await sesion_bd.execute(anteriores)).all():
-        cache.invalidar(f"conexion:{conexion_id}:")
+    anteriores = select(ConexionXtream).where(ConexionXtream.usuario_id == usuario.id)
+    conexiones = list((await sesion_bd.scalars(anteriores)).all())
+    for conexion in conexiones:
+        if conexion.cuenta_proveedor_id == cuenta.id or (
+            conexion.cuenta_proveedor_id is None and conexion.huella == cuenta.huella
+        ):
+            conexion.cuenta_proveedor_id = cuenta.id
+            await _propagar(sesion_bd, cuenta, info)
+            return
+    for conexion in conexiones:
+        cache.invalidar(f"conexion:{conexion.id}:")
     await sesion_bd.execute(delete(ConexionXtream).where(ConexionXtream.usuario_id == usuario.id))
+    await _propagar(sesion_bd, cuenta, info)
     conexion = ConexionXtream.nueva(
         usuario_id=usuario.id,
         etiqueta=cuenta.etiqueta,
@@ -544,7 +553,12 @@ async def actualizar_cuenta_proveedor(
             raise _cuenta_repetida()
         cuenta.poner_credenciales(url_base, nombre_usuario, contrasena)
     info = None
-    if cambian_credenciales and datos.validar:
+    if datos.validar and datos.model_fields_set & {
+        "validar",
+        "url_base",
+        "nombre_usuario",
+        "contrasena",
+    }:
         info = await _validar(cuenta, cliente)
         cuenta.actualizar_desde_info(info)
     if datos.etiqueta is not None:

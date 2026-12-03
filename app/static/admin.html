@@ -629,6 +629,13 @@
             <button id="boton-cerrar-dialogo" class="boton" type="button">Cerrar</button>
         </div>
         <div class="dialogo-cuerpo">
+            <section id="vigencia-proveedor" class="seccion">
+                <h4>Vigencia del proveedor IPTV</h4>
+                <p id="proveedor-actual"></p>
+                <p id="ayuda-vigencia" class="secundario"></p>
+                <button id="boton-comprobar-vigencia" class="boton" type="button">Comprobar vigencia</button>
+                <p id="vigencia-mensaje" class="error" role="status"></p>
+            </section>
             <form id="formulario-datos" class="seccion">
                 <h4 id="titulo-datos">Datos</h4>
                 <label for="campo-nombre">Nombre</label>
@@ -642,7 +649,7 @@
                     <input id="campo-correo" type="email">
                 </div>
                 <label class="casilla"><input id="campo-administrador" type="checkbox"> Es administrador</label>
-                <label id="bloque-activo" class="casilla"><input id="campo-activo" type="checkbox"> Cuenta activa</label>
+                <label id="bloque-activo" class="casilla"><input id="campo-activo" type="checkbox"> Cuenta FlowCast activa</label>
                 <div id="bloque-proveedor-nuevo"></div>
                 <div class="acciones">
                     <button id="boton-guardar" class="boton principal" type="submit">Guardar</button>
@@ -651,8 +658,7 @@
             </form>
 
             <form id="formulario-proveedor" class="seccion">
-                <h4>Proveedor IPTV</h4>
-                <p id="proveedor-actual" class="secundario"></p>
+                <h4>Cambiar cuenta de proveedor IPTV</h4>
                 <div id="bloque-proveedor"></div>
                 <div class="acciones">
                     <button class="boton principal" type="submit">Cambiar proveedor</button>
@@ -728,6 +734,7 @@
         let sesion = leerSesion();
         let usuarios = [];
         let editando = null;
+        let versionFicha = 0;
 
         function leerSesion() {
             try {
@@ -798,6 +805,8 @@
 
         function mostrarLogin(mensaje) {
             guardarSesion(null);
+            if ($("dialogo").open) $("dialogo").close();
+            if ($("dialogo-cuenta").open) $("dialogo-cuenta").close();
             $("pantalla-panel").classList.add("oculta");
             $("pantalla-login").classList.remove("oculta");
             $("login-error").textContent = mensaje || "";
@@ -846,9 +855,8 @@
                 }
                 celda(fila, cuenta.servidor, cuenta.url_base);
                 celda(fila, cuenta.nombre_usuario);
-                const estado = celda(fila, "", cuenta.expira_en ? `vence ${formatearFecha(cuenta.expira_en)}` : "");
-                const activa = cuenta.estado_cuenta === "activa";
-                etiqueta(estado, cuenta.estado_cuenta, activa ? "verde" : (cuenta.estado_cuenta === "desconocido" ? "" : "roja"));
+                const estado = celda(fila, "", vencimientoGuardado(cuenta));
+                etiqueta(estado, estadoGuardado(cuenta));
                 celda(fila, cuenta.max_conexiones ? `${cuenta.conexiones_activas ?? "?"} de ${cuenta.max_conexiones}` : "—",
                     cuenta.ultima_revision_en ? `revisada ${haceCuanto(cuenta.ultima_revision_en)}` : "");
                 celda(fila, cuenta.usuarios.length ? cuenta.usuarios.join(", ") : "Nadie");
@@ -857,9 +865,9 @@
                 acciones.appendChild(boton("Editar", "", async () => abrirCuenta(cuenta)));
                 acciones.appendChild(boton("Revisar", "", async () => {
                     try {
-                        reemplazarCuenta(await api(`/admin/api/proveedores/${cuenta.id}/revisar`, "POST"));
+                        await comprobarCuenta(cuenta.id);
                     } catch (error) {
-                        $("proveedores-error").textContent = `${cuenta.etiqueta}: ${error.message}`;
+                        $("proveedores-error").textContent = `${cuenta.etiqueta} · ${errorRevision(error)}`;
                     }
                 }));
                 acciones.appendChild(boton("Eliminar", "peligro", async () => {
@@ -905,9 +913,33 @@
             } else {
                 cuentas.push(cuenta);
             }
+            usuarios.forEach((usuario) => {
+                usuario.proveedores.forEach((proveedor) => {
+                    if (proveedor.cuenta_id === cuenta.id) {
+                        proveedor.etiqueta = cuenta.etiqueta;
+                        proveedor.servidor = cuenta.servidor;
+                        proveedor.nombre_usuario = cuenta.nombre_usuario;
+                        proveedor.estado_cuenta = cuenta.estado_cuenta;
+                        proveedor.expira_en = cuenta.expira_en;
+                        proveedor.max_conexiones = cuenta.max_conexiones;
+                    }
+                });
+            });
             $("proveedores-error").textContent = "";
             pintarCuentas();
             pintarUsuarios();
+            if ($("dialogo").open && editando?.proveedores[0]?.cuenta_id === cuenta.id) {
+                pintarVigenciaActual();
+            }
+        }
+
+        async function comprobarCuenta(cuentaId) {
+            reemplazarCuenta(await api(`/admin/api/proveedores/${cuentaId}/revisar`, "POST"));
+        }
+
+        function errorRevision(error) {
+            const detalle = error instanceof TypeError ? "Revisa la conexión con FlowCast." : error.message;
+            return `No se pudo comprobar la vigencia. ${detalle}`;
         }
 
         function abrirCuenta(cuenta) {
@@ -954,8 +986,27 @@
             pintarUsuarios();
         }
 
-        function formatearFecha(texto) {
-            return texto ? new Date(texto).toLocaleDateString("es-MX", { day: "2-digit", month: "short", year: "numeric" }) : "";
+        function vencimientoGuardado(cuenta) {
+            return cuenta.expira_en ? `Vencimiento registrado el ${fechaYHora(cuenta.expira_en)}` : "Sin fecha de vencimiento informada";
+        }
+
+        function estadoGuardado(cuenta) {
+            if (cuenta.expira_en && Date.parse(cuenta.expira_en) <= Date.now()) {
+                return "Se alcanzó el vencimiento registrado";
+            }
+            return `Último estado informado · ${cuenta.estado_cuenta}`;
+        }
+
+        function pintarVigenciaActual() {
+            const actual = editando.proveedores[0];
+            const cuenta = actual && cuentas.find((elemento) => elemento.id === actual.cuenta_id);
+            const datos = cuenta || actual;
+            $("proveedor-actual").textContent = datos
+                ? [datos.etiqueta, datos.servidor, datos.nombre_usuario, estadoGuardado(datos), vencimientoGuardado(datos)].filter(Boolean).join(" · ")
+                : "Sin proveedor asignado.";
+            $("ayuda-vigencia").textContent = actual?.cuenta_id
+                ? "Para renovar esta línea, solicita la renovación al proveedor y después comprueba aquí su vigencia."
+                : "Puedes seleccionar una cuenta en «Cambiar cuenta de proveedor IPTV».";
         }
 
         function celda(fila, texto, secundario) {
@@ -996,8 +1047,8 @@
                     fila,
                     proveedor ? (cuentaDelUsuario ? `${cuentaDelUsuario.etiqueta} · ${proveedor.servidor}` : proveedor.servidor) : "Sin proveedor",
                     proveedor ? [
-                        proveedor.estado_cuenta,
-                        proveedor.expira_en ? `vence ${formatearFecha(proveedor.expira_en)}` : "",
+                        estadoGuardado(cuentaDelUsuario || proveedor),
+                        vencimientoGuardado(cuentaDelUsuario || proveedor),
                         usuario.proveedores.length > 1 ? `+${usuario.proveedores.length - 1} cuenta${usuario.proveedores.length > 2 ? "s" : ""} más` : ""
                     ].filter(Boolean).join(" · ") : ""
                 );
@@ -1075,7 +1126,9 @@
         };
 
         function fechaYHora(texto) {
-            return texto ? new Date(texto).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" }) : "";
+            return texto ? new Date(texto).toLocaleString("es-MX", {
+                day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZoneName: "short"
+            }) : "";
         }
 
         function haceCuanto(texto) {
@@ -1162,6 +1215,7 @@
 
         function abrirDialogo(usuario) {
             editando = usuario || null;
+            versionFicha++;
             const nuevo = !editando;
             $("dialogo-titulo").textContent = nuevo ? "Nuevo usuario" : `Editar a ${editando.nombre}`;
             $("titulo-datos").textContent = nuevo ? "Datos de la cuenta" : "Datos";
@@ -1177,10 +1231,11 @@
             $("campo-activo").checked = nuevo ? true : editando.activo;
             $("boton-guardar").textContent = nuevo ? "Crear usuario" : "Guardar cambios";
             $("formulario-proveedor").classList.toggle("oculta", nuevo);
+            $("vigencia-proveedor").classList.toggle("oculta", nuevo);
             $("seccion-sesiones").classList.toggle("oculta", nuevo);
             $("seccion-eliminar").classList.toggle("oculta", nuevo || editando.id === sesion.usuario.id);
             mensaje("eliminar-mensaje", "");
-            ["datos-mensaje", "proveedor-mensaje", "sesiones-mensaje"].forEach((id) => mensaje(id, ""));
+            ["datos-mensaje", "proveedor-mensaje", "vigencia-mensaje", "sesiones-mensaje"].forEach((id) => mensaje(id, ""));
             if (nuevo) {
                 prepararProveedor($("bloque-proveedor-nuevo"), null);
                 const titulo = document.createElement("h4");
@@ -1190,10 +1245,8 @@
                 $("bloque-proveedor-nuevo").textContent = "";
                 const actual = editando.proveedores[0];
                 prepararProveedor($("bloque-proveedor"), actual ? actual.cuenta_id : null);
-                const cuentaActual = actual && cuentas.find((cuenta) => cuenta.id === actual.cuenta_id);
-                $("proveedor-actual").textContent = actual
-                    ? `Actual: ${cuentaActual ? cuentaActual.etiqueta + " — " : ""}${actual.servidor} (usuario ${actual.nombre_usuario}, ${actual.estado_cuenta}${actual.expira_en ? `, vence ${formatearFecha(actual.expira_en)}` : ""})`
-                    : "Sin proveedor asignado.";
+                pintarVigenciaActual();
+                $("boton-comprobar-vigencia").disabled = !actual?.cuenta_id;
                 $("sesiones-actuales").textContent = `${editando.sesiones_activas} sesiones abiertas (teles, celulares o esta página).`;
                 cargarDispositivos(editando.id);
             }
@@ -1299,6 +1352,23 @@
             });
         });
         $("boton-cerrar-dialogo").addEventListener("click", () => $("dialogo").close());
+        $("boton-comprobar-vigencia").addEventListener("click", async (evento) => {
+            const boton = evento.currentTarget;
+            const cuentaId = editando?.proveedores[0]?.cuenta_id;
+            if (!cuentaId) return;
+            const ficha = versionFicha;
+            const sigueAbierta = () => $("dialogo").open && ficha === versionFicha && editando?.proveedores[0]?.cuenta_id === cuentaId;
+            boton.disabled = true;
+            mensaje("vigencia-mensaje", "Consultando al proveedor…", true);
+            try {
+                await comprobarCuenta(cuentaId);
+                if (sigueAbierta()) mensaje("vigencia-mensaje", "Se actualizaron los datos informados por el proveedor.", true);
+            } catch (error) {
+                if (sigueAbierta()) mensaje("vigencia-mensaje", errorRevision(error));
+            } finally {
+                if (sigueAbierta()) boton.disabled = false;
+            }
+        });
         $("filtro").addEventListener("input", pintarUsuarios);
 
         $("formulario-datos").addEventListener("submit", async (evento) => {
@@ -1315,6 +1385,7 @@
                             es_administrador: $("campo-administrador").checked,
                             proveedor: leerProveedor($("bloque-proveedor-nuevo"))
                         });
+                        await cargarCuentas();
                         actualizarEnLista(creado);
                         $("dialogo").close();
                         return;
@@ -1344,6 +1415,7 @@
             await conBoton(evento.submitter, async () => {
                 try {
                     editando = await api(`/admin/api/usuarios/${editando.id}/proveedor`, "PUT", leerProveedor($("bloque-proveedor")));
+                    await cargarCuentas();
                     actualizarEnLista(editando);
                     abrirDialogo(editando);
                     mensaje("proveedor-mensaje", "Proveedor actualizado.", true);
