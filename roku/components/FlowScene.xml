@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component name="FlowScene" extends="Scene">
+  <interface><field id="salir" type="boolean"/></interface>
+  <script type="text/brightscript" uri="pkg:/components/FlowScene.brs"/>
+  <children>
+    <Video id="video" visible="false" width="1280" height="720" enableUI="false" enableTrickPlay="false"/>
+    <Poster id="vistaA" width="1280" height="720" loadDisplayMode="scaleToFill"/>
+    <Poster id="vistaB" visible="false" width="1280" height="720" loadDisplayMode="scaleToFill"/>
+    <Label id="aviso" text="Abriendo FlowCast…" translation="[70,600]" width="1140" height="75" horizAlign="center" vertAlign="center" color="0xD9F64BFF" wrap="true"/>
+    <Timer id="pulso" duration="0.8" repeat="false"/>
+  </children>
+</component>
