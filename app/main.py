@@ -21,6 +21,7 @@ from app.routers import (
     catalogo,
     conexiones,
     control_parental,
+    deportes,
     eventos,
     guia,
     inicio,
@@ -106,6 +107,7 @@ aplicacion.include_router(subtitulos.router)
 aplicacion.include_router(saltos.router)
 aplicacion.include_router(personas.router)
 aplicacion.include_router(eventos.router)
+aplicacion.include_router(deportes.router)
 aplicacion.include_router(guia.router)
 
 PAGINA_ADMINISTRACION = Path(__file__).resolve().parent / "static" / "admin.html"

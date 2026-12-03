@@ -2,6 +2,7 @@ from app.models.categoria_bloqueada import CategoriaBloqueada
 from app.models.conexion_xtream import ConexionXtream
 from app.models.creditos_serie import CreditosSerie
 from app.models.cuenta_proveedor import CuentaProveedor
+from app.models.equipo_favorito import EquipoFavorito
 from app.models.evento_reproduccion import EventoReproduccion
 from app.models.favorito import Favorito
 from app.models.historial import Historial
@@ -22,6 +23,7 @@ __all__ = [
     "CreditosSerie",
     "CuentaProveedor",
     "DisponibilidadTmdb",
+    "EquipoFavorito",
     "EventoReproduccion",
     "Favorito",
     "Historial",

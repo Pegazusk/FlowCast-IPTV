@@ -81,6 +81,16 @@ DDL = [
     )""",
     """CREATE INDEX IF NOT EXISTS evento_reproduccion_creado
         ON evento_reproduccion (creado_en)""",
+    """CREATE TABLE IF NOT EXISTS equipo_favorito (
+        perfil_id  uuid        NOT NULL REFERENCES perfil(id) ON DELETE CASCADE,
+        liga       varchar(40) NOT NULL,
+        equipo_id  varchar(20) NOT NULL,
+        deporte    varchar(20) NOT NULL,
+        nombre     text        NOT NULL,
+        logo       text,
+        creado_en  timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (perfil_id, liga, equipo_id)
+    )""",
 ]
 
 
