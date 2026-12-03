@@ -381,6 +381,69 @@ async def _obtener(
         return None
 
 
+_GENEROS_EN_ESPANOL = {
+    "Action & Adventure": "Acción y aventura",
+    "Sci-Fi & Fantasy": "Ciencia ficción y fantasía",
+    "War & Politics": "Guerra y política",
+    "Kids": "Infantil",
+    "News": "Noticias",
+    "Soap": "Telenovela",
+    "Talk": "Entrevistas",
+    "Reality": "Reality",
+}
+
+_ESTADOS_SERIE = {
+    "Returning Series": "En emisión",
+    "In Production": "En producción",
+    "Planned": "Anunciada",
+    "Pilot": "Piloto",
+    "Ended": "Finalizada",
+    "Canceled": "Cancelada",
+}
+
+
+@dataclass(frozen=True)
+class Detalles:
+    generos: tuple[str, ...]
+    estado: str | None
+    duracion_segundos: int | None
+    temporadas: int | None
+    imdb_id: str | None = None
+
+
+def _minutos(valor: Any) -> int | None:
+    return valor * 60 if isinstance(valor, int) and valor > 0 else None
+
+
+async def detalles(
+    tipo: str, tmdb_id: str, cliente: httpx.AsyncClient | None = None
+) -> Detalles | None:
+    if not disponible():
+        return None
+    ruta = f"/{'movie' if tipo == 'pelicula' else 'tv'}/{tmdb_id}"
+    datos = await _obtener(ruta, cliente, "es-MX", append_to_response="external_ids")
+    if not isinstance(datos, dict):
+        return None
+    externos = datos.get("external_ids") if isinstance(datos.get("external_ids"), dict) else {}
+    imdb_id = str(datos.get("imdb_id") or externos.get("imdb_id") or "").strip() or None
+    generos = tuple(
+        _GENEROS_EN_ESPANOL.get(str(g["name"]).strip(), str(g["name"]).strip())
+        for g in datos.get("genres") or []
+        if isinstance(g, dict) and str(g.get("name") or "").strip()
+    )
+    if tipo == "pelicula":
+        return Detalles(generos, None, _minutos(datos.get("runtime")), None, imdb_id)
+    tiempos = [t for t in datos.get("episode_run_time") or [] if isinstance(t, int) and t > 0]
+    temporadas = datos.get("number_of_seasons")
+    return Detalles(
+        generos,
+        _ESTADOS_SERIE.get(str(datos.get("status") or "")),
+        tiempos[0] * 60 if tiempos else None,
+        temporadas if isinstance(temporadas, int) and temporadas > 0 else None,
+        imdb_id,
+    )
+
+
 async def sinopsis(tipo: str, tmdb_id: str, cliente: httpx.AsyncClient | None = None) -> str:
     if not disponible():
         return ""

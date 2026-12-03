@@ -177,6 +177,18 @@ CREATE TABLE trailer_tmdb (
     PRIMARY KEY (tipo_contenido, referencia)
 );
 
+CREATE TABLE calificacion_omdb (
+    tipo_contenido  varchar(10)  NOT NULL CHECK (tipo_contenido IN ('pelicula', 'serie')),
+    referencia      text         NOT NULL,
+    imdb_id         text,
+    imdb            numeric(3,1),
+    imdb_votos      integer,
+    rotten_tomatoes smallint,
+    metacritic      smallint,
+    consultado_en   timestamptz  NOT NULL DEFAULT now(),
+    PRIMARY KEY (tipo_contenido, referencia)
+);
+
 CREATE TABLE subtitulo_externo (
     tipo_contenido varchar(10) NOT NULL CHECK (tipo_contenido IN ('pelicula', 'episodio')),
     referencia     text        NOT NULL,

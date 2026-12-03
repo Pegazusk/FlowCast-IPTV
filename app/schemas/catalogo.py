@@ -63,6 +63,11 @@ class FichaPelicula(_Esquema):
     clasificacion: str | None = None
     trailer_idioma: str | None = None
     logo: str | None = None
+    generos: list[str] = []
+    imdb: float | None = None
+    imdb_votos: int | None = None
+    rotten_tomatoes: int | None = None
+    metacritic: int | None = None
 
 
 class Serie(_Esquema):
@@ -111,6 +116,13 @@ class FichaSerie(_Esquema):
     clasificacion: str | None = None
     trailer_idioma: str | None = None
     logo: str | None = None
+    generos: list[str] = []
+    estado: str | None = None
+    duracion_episodio_segundos: int | None = None
+    imdb: float | None = None
+    imdb_votos: int | None = None
+    rotten_tomatoes: int | None = None
+    metacritic: int | None = None
 
 
 class ProgramaEpg(_Esquema):

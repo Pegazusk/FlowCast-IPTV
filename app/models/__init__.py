@@ -1,3 +1,4 @@
+from app.models.calificacion_omdb import CalificacionOmdb
 from app.models.categoria_bloqueada import CategoriaBloqueada
 from app.models.conexion_xtream import ConexionXtream
 from app.models.creditos_serie import CreditosSerie
@@ -18,6 +19,7 @@ from app.models.trailer import TrailerTmdb, VideoNoIncrustable
 from app.models.usuario import Usuario
 
 __all__ = [
+    "CalificacionOmdb",
     "CategoriaBloqueada",
     "ConexionXtream",
     "CreditosSerie",

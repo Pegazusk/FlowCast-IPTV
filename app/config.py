@@ -25,6 +25,7 @@ class Configuracion(BaseSettings):
     conexion_inicial_contrasena: str | None = None
     musica_carpeta: str | None = None
     tmdb_clave_api: str | None = None
+    omdb_clave_api: str | None = None
     opensubtitles_clave_api: str | None = None
     opensubtitles_usuario: str | None = None
     opensubtitles_contrasena: str | None = None

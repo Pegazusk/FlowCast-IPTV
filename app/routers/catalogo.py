@@ -12,13 +12,23 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from sqlalchemy import select
 
 from app import cifrado
+from app.db import FabricaSesiones
 from app.deps import SesionBD, UsuarioActual
 from app.models import CategoriaBloqueada, ConexionXtream, CreditosSerie, IntroSerie, Usuario
 from app.routers.conexiones import (
     ClienteHTTP,
 )
 from app.schemas import catalogo as esquemas
-from app.services import cache, control_parental, titulos, tmdb, trailers, xtream, youtube
+from app.services import (
+    cache,
+    control_parental,
+    omdb,
+    titulos,
+    tmdb,
+    trailers,
+    xtream,
+    youtube,
+)
 from app.services import categorias as categorias_unidas
 
 router = APIRouter(prefix="/conexiones/{conexion_id}", tags=["catalogo"])
@@ -495,14 +505,29 @@ async def ver_pelicula(
     modelo = esquemas.FichaPelicula.model_validate(ficha)
     modelo.pelicula = _modelos(esquemas.Pelicula, [ficha.pelicula], bloqueadas)[0]
     tmdb_id = ficha.tmdb_id or ficha.pelicula.tmdb_id
-    modelo.clasificacion, trailer, sinopsis, modelo.logo = await asyncio.gather(
+    (
+        modelo.clasificacion,
+        trailer,
+        sinopsis,
+        modelo.logo,
+        detalles,
+        calificaciones,
+    ) = await asyncio.gather(
         _clasificacion("pelicula", tmdb_id),
         _trailer(sesion_bd, "pelicula", ficha.trailer_youtube, tmdb_id, ficha.pelicula.nombre),
         _sinopsis("pelicula", tmdb_id, modelo.sinopsis),
         _logo("pelicula", tmdb_id),
+        _detalles("pelicula", tmdb_id),
+        _calificaciones("pelicula", tmdb_id, ficha.pelicula.nombre),
     )
     modelo.sinopsis = sinopsis
+    modelo.generos = (
+        list(detalles.generos) if detalles and detalles.generos else _generos(modelo.genero)
+    )
+    if not modelo.duracion_segundos and detalles:
+        modelo.duracion_segundos = detalles.duracion_segundos
     _poner_trailer(modelo, trailer)
+    _poner_calificaciones(modelo, calificaciones)
     return modelo
 
 
@@ -547,15 +572,32 @@ async def ver_serie(
     modelo = esquemas.FichaSerie.model_validate(ficha)
     modelo.serie = _modelos(esquemas.Serie, [ficha.serie], bloqueadas)[0]
     tmdb_id = await _tmdb_de_serie(contexto, cliente, ficha.serie)
-    modelo.clasificacion, trailer, _, sinopsis, modelo.logo = await asyncio.gather(
+    (
+        modelo.clasificacion,
+        trailer,
+        _,
+        sinopsis,
+        modelo.logo,
+        detalles,
+        calificaciones,
+    ) = await asyncio.gather(
         _clasificacion("serie", tmdb_id),
         _trailer(sesion_bd, "serie", ficha.trailer_youtube, tmdb_id, ficha.serie.nombre),
         _nombrar_episodios(modelo.temporadas, tmdb_id),
         _sinopsis("serie", tmdb_id, modelo.serie.sinopsis),
         _logo("serie", tmdb_id),
+        _detalles("serie", tmdb_id),
+        _calificaciones("serie", tmdb_id, ficha.serie.nombre),
     )
     modelo.serie.sinopsis = sinopsis
+    modelo.generos = (
+        list(detalles.generos) if detalles and detalles.generos else _generos(modelo.serie.genero)
+    )
+    if detalles:
+        modelo.estado = detalles.estado
+        modelo.duracion_episodio_segundos = detalles.duracion_segundos
     _poner_trailer(modelo, trailer)
+    _poner_calificaciones(modelo, calificaciones)
     return modelo
 
 
@@ -654,6 +696,47 @@ async def _sinopsis(tipo: str, tmdb_id: str | None, propia: str | None) -> str |
         )
         or None
     )
+
+
+def _generos(texto: str | None) -> list[str]:
+    resultado: list[str] = []
+    for parte in re.split(r"[,/|]", texto or ""):
+        nombre = parte.strip()
+        if nombre and nombre.lower() not in {r.lower() for r in resultado}:
+            resultado.append(nombre)
+    return resultado
+
+
+async def _detalles(tipo: str, tmdb_id: str | None) -> tmdb.Detalles | None:
+    if not tmdb_id or not tmdb.disponible():
+        return None
+    return await cache.obtener_o_calcular(
+        f"tmdb:detalles:{tipo}:{tmdb_id}", lambda: tmdb.detalles(tipo, tmdb_id), SEGUNDOS_ELENCO
+    )
+
+
+async def _calificaciones(
+    tipo: str, tmdb_id: str | None, nombre: str | None
+) -> omdb.Calificaciones | None:
+    if not omdb.configurado():
+        return None
+    detalles = await _detalles(tipo, tmdb_id)
+    async with FabricaSesiones() as sesion_propia:
+        return await omdb.obtener(
+            sesion_propia, tipo, detalles.imdb_id if detalles else None, nombre
+        )
+
+
+def _poner_calificaciones(
+    modelo: esquemas.FichaPelicula | esquemas.FichaSerie,
+    calificaciones: omdb.Calificaciones | None,
+) -> None:
+    if calificaciones is None:
+        return
+    modelo.imdb = calificaciones.imdb
+    modelo.imdb_votos = calificaciones.imdb_votos
+    modelo.rotten_tomatoes = calificaciones.rotten_tomatoes
+    modelo.metacritic = calificaciones.metacritic
 
 
 async def _clasificacion(tipo: str, tmdb_id: str | None) -> str | None:
