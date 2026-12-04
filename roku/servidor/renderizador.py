@@ -19,6 +19,7 @@ RAIZ = Path(__file__).parent
 ORIGEN = os.environ.get("FLOWCAST_ORIGEN", "http://127.0.0.1:8000").rstrip("/")
 PLATAFORMA = os.environ.get("FLOWCAST_PLATAFORMA", "webos")
 PUERTO_DEPURACION = os.environ.get("FLOWCAST_DEPURACION", "")
+CALIDAD = min(100, max(50, int(os.environ.get("FLOWCAST_CALIDAD", "92"))))
 WEBOS = Path(os.environ.get("FLOWCAST_WEBOS", RAIZ / "webos")).resolve()
 ESTADO = Path(os.environ.get("FLOWCAST_ESTADO", "/var/lib/flowcast-roku"))
 TECLAS = {"up": "ArrowUp", "down": "ArrowDown", "left": "ArrowLeft", "right": "ArrowRight",
@@ -246,7 +247,7 @@ class Renderizador:
         if revision != self.revision or not self.imagen:
             video = datos["video"] is not None
             self.formato = "png" if video else "jpeg"
-            opciones = {} if video else {"quality": 82}
+            opciones = {} if video else {"quality": CALIDAD}
             self.imagen = await self.pagina.screenshot(type=self.formato, omit_background=video, timeout=8000, **opciones)
             self.huella = hashlib.sha256(self.imagen).hexdigest()[:24]
             self.revision = revision
