@@ -18,6 +18,7 @@ from imagenes import Imagenes
 RAIZ = Path(__file__).parent
 ORIGEN = os.environ.get("FLOWCAST_ORIGEN", "http://127.0.0.1:8000").rstrip("/")
 PLATAFORMA = os.environ.get("FLOWCAST_PLATAFORMA", "webos")
+PUERTO_DEPURACION = os.environ.get("FLOWCAST_DEPURACION", "")
 WEBOS = Path(os.environ.get("FLOWCAST_WEBOS", RAIZ / "webos")).resolve()
 ESTADO = Path(os.environ.get("FLOWCAST_ESTADO", "/var/lib/flowcast-roku"))
 TECLAS = {"up": "ArrowUp", "down": "ArrowDown", "left": "ArrowLeft", "right": "ArrowRight",
@@ -46,7 +47,8 @@ class Navegador:
                 self.browser = await self.pw.chromium.launch(
                     executable_path=os.environ["FLOWCAST_CHROMIUM"], chromium_sandbox=True,
                     args=["--disable-dev-shm-usage", "--autoplay-policy=no-user-gesture-required",
-                          "--disable-background-networking", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"],
+                          "--disable-background-networking", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+                          *([f"--remote-debugging-port={int(PUERTO_DEPURACION)}"] if PUERTO_DEPURACION else [])],
                 )
             contexto = await self.browser.new_context(
                 viewport={"width": 1920, "height": 1080}, device_scale_factor=2 / 3, user_agent=AGENTE,
