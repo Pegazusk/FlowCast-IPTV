@@ -17,6 +17,7 @@ from imagenes import Imagenes
 
 RAIZ = Path(__file__).parent
 ORIGEN = os.environ.get("FLOWCAST_ORIGEN", "http://127.0.0.1:8000").rstrip("/")
+PLATAFORMA = os.environ.get("FLOWCAST_PLATAFORMA", "webos")
 WEBOS = Path(os.environ.get("FLOWCAST_WEBOS", RAIZ / "webos")).resolve()
 ESTADO = Path(os.environ.get("FLOWCAST_ESTADO", "/var/lib/flowcast-roku"))
 TECLAS = {"up": "ArrowUp", "down": "ArrowDown", "left": "ArrowLeft", "right": "ArrowRight",
@@ -130,12 +131,12 @@ class Renderizador:
         return ('<!doctype html><html lang="es"><head><meta charset="utf-8">'
                 '<meta name="viewport" content="width=1920,user-scalable=no">'
                 '<style>html,body{margin:0;background:#141414}</style></head><body>'
-                '<script>window.CARGADOR={servidor:location.origin,plataforma:"webos",version:1,ajustes:'
+                '<script>window.CARGADOR={servidor:location.origin,plataforma:' + json.dumps(PLATAFORMA) + ',version:1,ajustes:'
                 + json.dumps(AJUSTES) + "};window.MANIFIESTO_LOCAL=" + seguro + ";</script>"
                 '<script src="/roku/interfaz/cargador.js"></script></body></html>')
 
     async def _archivo_de_interfaz(self, route, ruta):
-        nombre = ruta.removeprefix("/tv/webos/")
+        nombre = ruta.removeprefix(f"/tv/{PLATAFORMA}/")
         if ruta.startswith("/roku/interfaz/"):
             nombre = self.manifiesto()["version"] + "/" + ruta.removeprefix("/roku/interfaz/")
         archivo = (WEBOS / nombre).resolve()
@@ -161,7 +162,7 @@ class Renderizador:
                 await route.fulfill(content_type="text/html; charset=utf-8", body=self._cascaron())
             elif propio and ruta == "/roku/interfaz/cargador.js":
                 await route.fulfill(path=RAIZ / "cargador.js", content_type="text/javascript")
-            elif propio and (ruta.startswith("/tv/webos/") or ruta.startswith("/roku/interfaz/")):
+            elif propio and (ruta.startswith(f"/tv/{PLATAFORMA}/") or ruta.startswith("/roku/interfaz/")):
                 await self._archivo_de_interfaz(route, ruta)
             elif propio and API.match(ruta) and req.resource_type in ("xhr", "fetch", "image"):
                 res = await route.fetch(max_redirects=0, timeout=35000)
