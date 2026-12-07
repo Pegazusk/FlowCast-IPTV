@@ -43,7 +43,7 @@ def _catalogo() -> list[Deporte]:
         ligas = [
             LigaDeporte(clave=liga.clave, nombre=liga.nombre)
             for liga in deportes.LIGAS
-            if liga.deporte == clave
+            if liga.deporte == clave and liga.tipo == "partido"
         ]
         if ligas:
             resultado.append(Deporte(clave=clave, nombre=nombre, ligas=ligas))
@@ -239,7 +239,7 @@ async def partidos_de_hoy(
         completa = await _guia_o_nada(contexto, cliente)
         if completa is not None:
             deportes.cruzar_con_guia(armados, completa, deportivos)
-            armados.extend(deportes.eventos_de_guia(completa, deportivos, ahora))
+            armados.extend(deportes.eventos_de_guia(completa, deportivos, ahora, armados))
         return armados
 
     cruzados = await cache.obtener_o_calcular(
@@ -298,7 +298,7 @@ def _partido(partido: deportes.Partido) -> Partido:
         liga_clave=partido.liga_clave,
         estado=partido.estado,
         detalle=partido.detalle,
-        inicio=partido.inicio,
+        inicio=None if partido.estado == "sin_datos" else partido.inicio,
         fin=partido.fin,
         tipo=partido.tipo,
         nombre=partido.nombre,

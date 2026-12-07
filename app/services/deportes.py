@@ -46,6 +46,9 @@ class Liga:
     dias: int = 1
     palabras: tuple[str, ...] = ()
     jornadas: bool = False
+    solo_rivales: bool = False
+    canales_propios: bool = False
+    selecciones: bool = False
 
 
 DEPORTES = {
@@ -65,9 +68,6 @@ DEPORTES = {
 PALABRAS_GUIA = {
     "combate": re.compile(r"(?i)\bbox\b|boxeo|boxing|\bufc\b|\bmma\b"),
     "lucha": re.compile(r"(?i)lucha libre|\baaa\b|\bcmll\b|\bwwe\b|\baew\b|\bwrestling\b"),
-    "motor": re.compile(r"(?i)\bf1\b|f[oó]rmula 1|gran premio|grand prix"),
-    "golf": re.compile(r"(?i)\bpga\b|\bgolf\b"),
-    "tenis": re.compile(r"(?i)\batp\b|\bwta\b|\btenis\b|\btennis\b"),
 }
 _PALABRAS_SUELTAS = {
     "airways",
@@ -154,10 +154,62 @@ LIGAS = [
         "futbol",
         "4562",
         "International Friendlies",
+        selecciones=True,
+    ),
+    Liga(
+        "fifa.world", "Mundial", "futbol", "4429", "FIFA World Cup", jornadas=True, selecciones=True
+    ),
+    Liga(
+        "fifa.u17",
+        "Mundial Sub-17",
+        "futbol",
+        "5416",
+        "FIFA U-17 World Cup",
+        jornadas=True,
+        selecciones=True,
+    ),
+    Liga(
+        "concacaf.nations",
+        "Concacaf Nations League",
+        "futbol",
+        "5280",
+        "CONCACAF Nations League",
+        jornadas=True,
+        selecciones=True,
+    ),
+    Liga(
+        "concacaf.gold",
+        "Copa Oro",
+        "futbol",
+        "4873",
+        "CONCACAF Gold Cup",
+        jornadas=True,
+        selecciones=True,
+    ),
+    Liga(
+        "conmebol.america",
+        "Copa América",
+        "futbol",
+        "4499",
+        "Copa America",
+        jornadas=True,
+        selecciones=True,
+    ),
+    Liga(
+        "uefa.nations",
+        "UEFA Nations League",
+        "futbol",
+        "4490",
+        "UEFA Nations League",
+        jornadas=True,
+        selecciones=True,
     ),
     Liga("mlb", "MLB", "beisbol", "4424", "MLB"),
+    Liga("lmp", "Liga Mexicana del Pacífico", "beisbol", "5109", "Mexican Pacific League"),
+    Liga("lmb", "Liga Mexicana de Béisbol", "beisbol", "5064", "Liga Mexicana de Béisbol"),
     Liga("nfl", "NFL", "americano", "4391", "NFL", jornadas=True),
     Liga("nba", "NBA", "basquet", "4387", "NBA"),
+    Liga("lnbp", "LNBP", "basquet", "5119", "Mexican LNBP"),
     Liga("nhl", "NHL", "hockey", "4380", "NHL"),
     Liga(
         "f1",
@@ -167,9 +219,76 @@ LIGAS = [
         "Formula 1",
         "evento",
         1,
-        ("f1", "formula", "gran premio", "grand prix"),
+        ("f1", "formula 1", "gran premio", "grand prix"),
+    ),
+    Liga(
+        "motogp",
+        "MotoGP",
+        "motor",
+        "4407",
+        "MotoGP",
+        "evento",
+        1,
+        ("motogp", "moto gp"),
+        canales_propios=True,
+    ),
+    Liga(
+        "nascar",
+        "NASCAR",
+        "motor",
+        "4393",
+        "NASCAR Cup Series",
+        "evento",
+        1,
+        ("nascar",),
+        canales_propios=True,
+    ),
+    Liga(
+        "indycar",
+        "IndyCar",
+        "motor",
+        "4373",
+        "IndyCar Series",
+        "evento",
+        1,
+        ("indycar", "indy car", "indy"),
+        canales_propios=True,
+    ),
+    Liga(
+        "fe",
+        "Fórmula E",
+        "motor",
+        "4371",
+        "Formula E",
+        "evento",
+        1,
+        ("formula e", "eprix", "e prix"),
+        canales_propios=True,
     ),
     Liga("ufc", "UFC", "combate", "4443", "UFC", "evento", 1, ("ufc",)),
+    Liga(
+        "box",
+        "Box",
+        "combate",
+        "4445",
+        "Boxing",
+        "evento",
+        1,
+        ("box", "boxeo", "boxing"),
+        solo_rivales=True,
+    ),
+    Liga("wwe", "WWE", "lucha", "4444", "WWE", "evento", 1, ("wwe",), canales_propios=True),
+    Liga(
+        "aaa",
+        "Lucha Libre AAA",
+        "lucha",
+        "4593",
+        "AAA",
+        "evento",
+        1,
+        ("aaa",),
+        canales_propios=True,
+    ),
     Liga("atp", "ATP", "tenis", "4464", "ATP World Tour", "evento", 1, ("atp", "tenis", "tennis")),
     Liga("wta", "WTA", "tenis", "4517", "WTA Tour", "evento", 1, ("wta", "tenis", "tennis")),
     Liga("pga", "PGA Tour", "golf", "4425", "PGA Tour", "evento", 4, ("pga", "golf")),
@@ -178,15 +297,15 @@ LIGAS = [
 LIGAS_POR_CLAVE = {liga.clave: liga for liga in LIGAS}
 
 _DEPORTE_DE_CATEGORIA = [
-    (re.compile(r"(?i)mlb|\blmp\b|beisbol|béisbol|baseball"), "beisbol"),
+    (re.compile(r"(?i)mlb|\blmp\b|\blmb\b|lidom|beisbol|béisbol|baseball"), "beisbol"),
     (re.compile(r"(?i)nfl|ncaa|americano"), "americano"),
-    (re.compile(r"(?i)nba|basket|básquet|basquet"), "basquet"),
+    (re.compile(r"(?i)nba|\blnbp\b|basket|básquet|basquet"), "basquet"),
     (re.compile(r"(?i)hockey|nhl"), "hockey"),
     (re.compile(r"(?i)tenis|tennis"), "tenis"),
     (re.compile(r"(?i)golf|pga"), "golf"),
-    (re.compile(r"(?i)lucha|wwe|cmll|\baaa\b"), "lucha"),
     (re.compile(r"(?i)mma|ufc|box"), "combate"),
-    (re.compile(r"(?i)racing|f1|motor"), "motor"),
+    (re.compile(r"(?i)lucha|wwe|cmll|\baaa\b|\baew\b|wrestling"), "lucha"),
+    (re.compile(r"(?i)racing|f1|motor|nascar|indycar|moto ?gp"), "motor"),
     (re.compile(r"(?i)futbol|fútbol|soccer|liga|uefa|concacaf"), "futbol"),
 ]
 _CATEGORIA_DEPORTIVA = re.compile(r"(?i)\bppv\b|deport|sport")
@@ -194,10 +313,15 @@ _SEPARADOR_VS = re.compile(r"\s+(?:vs\.?|v\.|@)\s+", re.IGNORECASE)
 _CORTES = re.compile(r"\s*(?:\|+|=|\[|\s-\s|\s/\s|\s{2,})\s*")
 _HORA = re.compile(r"(?i)\b\d{1,2}:\d{2}\s*(?:am|pm)?\b")
 _FECHA = re.compile(r"\b(\d{1,2})/(\d{1,2})\b")
+_ETIQUETA = re.compile(r"(?i)^.*\bcdmx\.\s+(?:[^.]{2,40}\.\s+)?")
+_VISITA = re.compile(r"(?i)/\s*(.+?)\s+en\s+(.+?)\s+-\s+\d{1,2}:\d{2}")
 _RUIDO = re.compile(r"(?i)\(.*?\)|\ben espa[nñ]ol\b|\*|\bhd\b|\bfhd\b|ᵁᴴᴰ")
 _FEMENIL = re.compile(r"(?i)\bfem(?:enil)?\b|\bwomen\b")
 _PALABRAS_VACIAS = {"fc", "cf", "sc", "ac", "club", "de", "the", "cd", "ca", "afc", "sk"}
 _PREFERIDOS = re.compile(r"(?i)espa|mexico|\bmx\b|deportes|tudn|vix|claro|azteca|televisa|aym")
+_LETRAS = str.maketrans(
+    {"ł": "l", "Ł": "L", "ø": "o", "Ø": "O", "đ": "d", "Đ": "D", "ı": "i", "ß": "ss", "æ": "ae"}
+)
 
 
 @dataclass
@@ -261,7 +385,7 @@ class Partido:
 
 
 def normalizar(texto: str) -> str:
-    texto = unicodedata.normalize("NFKD", texto or "")
+    texto = unicodedata.normalize("NFKD", (texto or "").translate(_LETRAS))
     texto = "".join(c for c in texto if not unicodedata.combining(c)).lower()
     texto = re.sub(r"[^a-z0-9 ]+", " ", texto)
     return " ".join(p for p in texto.split() if p not in _PALABRAS_VACIAS)
@@ -313,15 +437,22 @@ def _fecha_valida(nombre: str, hoy: date) -> bool:
 
 
 def leer_canal(nombre: str, hoy: date) -> tuple[str, str] | None:
-    partes = _SEPARADOR_VS.split(nombre, maxsplit=1)
-    if len(partes) != 2 or not _fecha_valida(nombre, hoy):
+    if not _fecha_valida(nombre, hoy):
         return None
-    izquierda = _CORTES.split(partes[0].strip())[-1]
-    horas = list(_HORA.finditer(izquierda))
-    if horas:
-        izquierda = izquierda[horas[-1].end() :]
-    derecha = _CORTES.split(partes[1].strip())[0]
-    derecha = _HORA.split(derecha)[0]
+    partes = _SEPARADOR_VS.split(nombre, maxsplit=1)
+    if len(partes) == 2:
+        izquierda = _CORTES.split(partes[0].strip())[-1]
+        horas = list(_HORA.finditer(izquierda))
+        if horas:
+            izquierda = izquierda[horas[-1].end() :]
+        izquierda = _ETIQUETA.sub("", izquierda)
+        derecha = _CORTES.split(partes[1].strip())[0]
+        derecha = _HORA.split(derecha)[0]
+    else:
+        visita = _VISITA.search(nombre)
+        if visita is None:
+            return None
+        izquierda, derecha = visita.group(1), visita.group(2)
     local, visitante = _limpiar_equipo(izquierda), _limpiar_equipo(derecha)
     if len(normalizar(local)) < 2 or len(normalizar(visitante)) < 2:
         return None
@@ -401,15 +532,19 @@ _DURACIONES = {
     "beisbol": timedelta(hours=3, minutes=30),
     "basquet": timedelta(hours=2, minutes=45),
     "hockey": timedelta(hours=2, minutes=45),
+    "combate": timedelta(hours=6),
+    "lucha": timedelta(hours=4),
 }
 _DURACION_GENERAL = timedelta(hours=3)
 _MARGEN = timedelta(minutes=90)
 _ANTICIPO = timedelta(minutes=15)
-_SESIONES_F1 = (
+_SESIONES_DE_MOTOR = (
     (re.compile(r"(?i)\s+sprint\s+(?:qualifying|shootout)$"), "Clasificación sprint"),
     (re.compile(r"(?i)\s+sprint(?:\s+race)?$"), "Sprint"),
     (re.compile(r"(?i)\s+qualifying$"), "Clasificación"),
     (re.compile(r"(?i)\s+(?:free\s+)?practice\s+(\d)$"), "Práctica"),
+    (re.compile(r"(?i)\s+warm[ -]?up$"), "Calentamiento"),
+    (re.compile(r"(?i)\s+race\s+(\d)$"), "Carrera"),
 )
 _APODOS = {
     "guadalajara": ("Chivas",),
@@ -423,6 +558,65 @@ _APODOS = {
     "toluca": ("Diablos Rojos", "Diablos"),
     "cruz azul": ("La Máquina",),
 }
+_PAISES = {
+    "algeria": ("Argelia",),
+    "belgium": ("Bélgica",),
+    "bosnia and herzegovina": ("Bosnia",),
+    "bosnia herzegovina": ("Bosnia",),
+    "brazil": ("Brasil",),
+    "cameroon": ("Camerún",),
+    "cape verde": ("Cabo Verde",),
+    "croatia": ("Croacia",),
+    "curacao": ("Curazao",),
+    "czech republic": ("República Checa", "Chequia"),
+    "czechia": ("República Checa", "Chequia"),
+    "denmark": ("Dinamarca",),
+    "dominican republic": ("República Dominicana",),
+    "egypt": ("Egipto",),
+    "england": ("Inglaterra",),
+    "finland": ("Finlandia",),
+    "france": ("Francia",),
+    "germany": ("Alemania",),
+    "greece": ("Grecia",),
+    "hungary": ("Hungría",),
+    "iceland": ("Islandia",),
+    "iraq": ("Irak",),
+    "ireland": ("Irlanda",),
+    "italy": ("Italia",),
+    "ivory coast": ("Costa de Marfil",),
+    "japan": ("Japón",),
+    "jordan": ("Jordania",),
+    "korea republic": ("Corea del Sur", "Corea"),
+    "morocco": ("Marruecos",),
+    "netherlands": ("Países Bajos", "Holanda"),
+    "new zealand": ("Nueva Zelanda",),
+    "northern ireland": ("Irlanda del Norte",),
+    "norway": ("Noruega",),
+    "poland": ("Polonia",),
+    "qatar": ("Catar",),
+    "romania": ("Rumania",),
+    "russia": ("Rusia",),
+    "saudi arabia": ("Arabia Saudita",),
+    "scotland": ("Escocia",),
+    "slovakia": ("Eslovaquia",),
+    "slovenia": ("Eslovenia",),
+    "south africa": ("Sudáfrica",),
+    "south korea": ("Corea del Sur", "Corea"),
+    "spain": ("España",),
+    "sweden": ("Suecia",),
+    "switzerland": ("Suiza",),
+    "trinidad and tobago": ("Trinidad y Tobago",),
+    "tunisia": ("Túnez",),
+    "turkey": ("Turquía",),
+    "turkiye": ("Turquía",),
+    "ukraine": ("Ucrania",),
+    "united states": ("Estados Unidos", "EEUU"),
+    "usa": ("Estados Unidos", "EEUU"),
+    "wales": ("Gales",),
+}
+_CATEGORIA_DE_EDAD = re.compile(r"(?i)\s+(?:u|sub)[- ]?\d{2}$")
+_MOTE = re.compile(r"(?i)^(.{4,}?)\s+del?\s+\S")
+_SUFIJOS_DE_NOMBRE = {"jr", "sr", "ii", "iii", "iv"}
 _LIMITES_DE_FASE = {
     "futbol": {"1H": 65, "HT": 85, "2H": 150, "ET": 190, "P": 210},
     "basquet": {"Q1": 50, "Q2": 90, "HT": 105, "Q3": 135, "Q4": 180},
@@ -440,8 +634,11 @@ _PRIMERAS = (
     "esp.1",
     "nhl",
     "concacaf.champions",
+    "lmp",
     "ufc",
+    "box",
     "f1",
+    "wwe",
 )
 _ORDEN_DE_CONSULTA = sorted(
     LIGAS,
@@ -519,12 +716,19 @@ def _imagen(valor: Any) -> str | None:
     return f"{texto}/small" if texto.startswith("http") else None
 
 
+def _sin_hora(datos: dict[str, Any]) -> bool:
+    fecha = str(datos.get("dateEvent") or "").strip()
+    hora = str(datos.get("strTime") or "").strip()
+    del_lugar = str(datos.get("dateEventLocal") or "").strip()
+    return bool(fecha) and hora in ("", "00:00:00") and del_lugar in ("", fecha)
+
+
 def _momento(datos: dict[str, Any], general: bool) -> datetime | None:
     fecha = str(datos.get("dateEvent") or "").strip()
     hora = str(datos.get("strTime") or "").strip()
     marca = str(datos.get("strTimestamp") or "").strip()
     try:
-        if general and fecha and hora in ("", "00:00:00"):
+        if general and _sin_hora(datos):
             dia = date.fromisoformat(fecha)
             return datetime(dia.year, dia.month, dia.day, 12, tzinfo=ZONA).astimezone(UTC)
         texto = marca or (f"{fecha}T{hora or '00:00:00'}" if fecha else "")
@@ -535,6 +739,11 @@ def _momento(datos: dict[str, Any], general: bool) -> datetime | None:
 
 
 def _apodos(nombre: str, liga: Liga) -> tuple[str, ...]:
+    if liga.selecciones:
+        return _PAISES.get(normalizar(_CATEGORIA_DE_EDAD.sub("", nombre)), ())
+    if liga.deporte in ("beisbol", "basquet"):
+        mote = _MOTE.match(nombre)
+        return (mote.group(1),) if mote else ()
     if not liga.clave.startswith("mex."):
         return ()
     normal = f" {normalizar(nombre)} "
@@ -565,8 +774,8 @@ def _equipo_de_evento(datos: dict[str, Any], lado: str, liga: Liga, con_marcador
     return equipo
 
 
-def _sesion_f1(nombre: str) -> tuple[str, str]:
-    for patron, sesion in _SESIONES_F1:
+def _sesion_de_motor(nombre: str) -> tuple[str, str]:
+    for patron, sesion in _SESIONES_DE_MOTOR:
         hallado = patron.search(nombre)
         if hallado:
             numero = f" {hallado.group(1)}" if hallado.groups() else ""
@@ -590,6 +799,11 @@ def _titulo_y_competidores(texto: str, deporte: str) -> tuple[str, tuple[str, ..
     return titulo, (primero, derecha)
 
 
+def _rivales(texto: str) -> tuple[str, ...]:
+    partes = [parte.strip() for parte in re.split(r"(?i)\s+vs\.?\s+", texto, maxsplit=1)]
+    return tuple(partes) if len(partes) == 2 and all(partes) else ()
+
+
 def _evento_general(
     datos: dict[str, Any],
     liga: Liga,
@@ -601,10 +815,14 @@ def _evento_general(
     nombre = str(datos.get("strEvent") or "").strip()
     if not nombre:
         return None
+    if nombre[0].islower():
+        nombre = f"{liga.nombre_fuente} {nombre}"
     competidores: tuple[str, ...] = ()
     if liga.deporte == "motor":
-        nombre, sesion = _sesion_f1(nombre)
+        nombre, sesion = _sesion_de_motor(nombre)
         detalle = f"{sesion} · {detalle}" if estado == "terminado" else sesion
+    elif liga.solo_rivales:
+        competidores = _rivales(nombre)
     else:
         nombre, competidores = _titulo_y_competidores(nombre, liga.deporte)
     return Evento(
@@ -631,6 +849,8 @@ def _evento_de(datos: dict[str, Any], liga: Liga) -> Evento | None:
         return None
     estado, detalle = _estado_de(datos)
     if general:
+        if estado == "programado" and liga.dias == 1 and _sin_hora(datos):
+            estado = "sin_datos"
         return _evento_general(datos, liga, identificador, inicio, estado, detalle)
     if not datos.get("strHomeTeam") or not datos.get("strAwayTeam"):
         return None
@@ -658,7 +878,7 @@ def _sin_marcador(equipo: Equipo | None) -> Equipo | None:
 
 
 def _al_momento(evento: Evento, ahora: datetime) -> Evento:
-    if evento.estado == "terminado":
+    if evento.estado in ("terminado", "sin_datos"):
         return evento
     transcurrido = ahora - evento.inicio
     duracion = _duracion(evento)
@@ -691,7 +911,9 @@ def _al_momento(evento: Evento, ahora: datetime) -> Evento:
 
 
 def _en_juego(evento: Evento, ahora: datetime) -> bool:
-    if evento.estado == "terminado" or (evento.local is None and evento.liga.dias > 1):
+    if evento.estado in ("terminado", "sin_datos"):
+        return False
+    if evento.local is None and evento.liga.dias > 1:
         return False
     return timedelta(0) <= ahora - evento.inicio <= _duracion(evento) + _MARGEN
 
@@ -1103,8 +1325,11 @@ def canales_con_partido(
 
 
 def _deporte_del_canal(categoria: str, nombre: str) -> str:
-    deporte = deporte_de_categoria(categoria)
-    return deporte if deporte != "otros" else deporte_de_categoria(nombre)
+    hallados = [d for patron, d in _DEPORTE_DE_CATEGORIA if patron.search(categoria or "")]
+    if len(hallados) == 1:
+        return hallados[0]
+    del_nombre = deporte_de_categoria(nombre)
+    return hallados[0] if hallados and del_nombre == "otros" else del_nombre
 
 
 def _orden_canal(canal: Any) -> tuple[int, str]:
@@ -1116,23 +1341,68 @@ def _orden_canal(canal: Any) -> tuple[int, str]:
     return puntos, canal.nombre
 
 
-def palabras_de_evento(evento: Evento) -> set[str]:
+def _apellido(nombre: str) -> str:
+    partes = [p for p in normalizar(nombre).split() if p not in _SUFIJOS_DE_NOMBRE]
+    return partes[-1] if partes else ""
+
+
+def _palabras(nombre: str | None, competidores: tuple[str, ...], liga: Liga) -> set[str]:
     palabras = set()
-    for palabra in normalizar(evento.nombre or "").split():
-        if len(palabra) >= 4 and palabra not in _PALABRAS_SUELTAS:
-            palabras.add(palabra)
-    for nombre in evento.competidores:
-        apellido = normalizar(nombre).split()[-1:] or [""]
-        if len(apellido[0]) >= 4:
-            palabras.add(apellido[0])
+    if not liga.solo_rivales:
+        for palabra in normalizar(nombre or "").split():
+            if len(palabra) >= 4 and not palabra.isdigit() and palabra not in _PALABRAS_SUELTAS:
+                palabras.add(palabra)
+    for competidor in competidores:
+        apellido = _apellido(competidor)
+        if len(apellido) >= 4:
+            palabras.add(apellido)
     return palabras
 
 
+def palabras_de_evento(evento: Evento) -> set[str]:
+    return _palabras(evento.nombre, evento.competidores, evento.liga)
+
+
+def _claves_de_canal(evento: Evento) -> set[str]:
+    palabras = palabras_de_evento(evento)
+    if palabras or not evento.liga.canales_propios:
+        return palabras
+    propias = {normalizar(p) for p in evento.liga.palabras}
+    return {
+        p
+        for p in normalizar(evento.nombre or "").split()
+        if len(p) == 3 and p.isalpha() and p not in propias and p not in _PALABRAS_SUELTAS
+    }
+
+
+def _menciona(normal: str, liga: Liga) -> bool:
+    return any(f" {normalizar(p)} " in normal for p in liga.palabras)
+
+
+def _coincide(normal: str, liga: Liga, claves: set[str]) -> bool:
+    return _menciona(normal, liga) and any(f" {clave} " in normal for clave in claves)
+
+
 def canal_corresponde_a_evento(nombre_canal: str, evento: Evento) -> bool:
-    normal = f" {normalizar(nombre_canal)} "
-    if not any(f" {normalizar(p)} " in normal for p in evento.liga.palabras):
+    return _coincide(f" {normalizar(nombre_canal)} ", evento.liga, _claves_de_canal(evento))
+
+
+def es_canal_propio(nombre_canal: str, liga: Liga) -> bool:
+    if not liga.canales_propios or _FECHA.search(nombre_canal) or _HORA.search(nombre_canal):
         return False
-    return any(f" {palabra} " in normal for palabra in palabras_de_evento(evento))
+    return _menciona(f" {normalizar(nombre_canal)} ", liga)
+
+
+def rivales_corresponden(canal: CanalPartido, evento: Evento) -> bool:
+    if evento.local is not None or len(evento.competidores) != 2:
+        return False
+    primero, segundo = (_apellido(nombre) for nombre in evento.competidores)
+    if len(primero) < 3 or len(segundo) < 3:
+        return False
+    local, visitante = normalizar(canal.local).split(), normalizar(canal.visitante).split()
+    return (primero in local and segundo in visitante) or (
+        primero in visitante and segundo in local
+    )
 
 
 def canales_deportivos(canales: list[Any], categorias: dict[str, str], hoy: date) -> list[Any]:
@@ -1167,16 +1437,22 @@ def armar_partidos(
             logo=evento.logo,
             competidores=evento.competidores,
         )
-    for canal in canales_evento or []:
-        for evento in eventos:
-            if evento.local is None and canal_corresponde_a_evento(canal.nombre, evento):
+    generales = [(e, _claves_de_canal(e)) for e in eventos if e.local is None]
+    asignados: set[Any] = set()
+    for canal in (canales_evento or []) if generales else []:
+        normal = f" {normalizar(canal.nombre)} "
+        for evento, claves in generales:
+            if _coincide(normal, evento.liga, claves):
                 partidos[evento.id].canales.append(canal)
+                asignados.add(canal.id)
     for canal in canales:
-        evento = next((e for e in eventos if corresponde(canal, e)), None)
+        evento = next(
+            (e for e in eventos if corresponde(canal, e) or rivales_corresponden(canal, e)), None
+        )
         if evento is not None:
             partidos[evento.id].canales.append(canal.canal)
             continue
-        if not canal.de_hoy:
+        if not canal.de_hoy or canal.canal.id in asignados:
             continue
         clave = " vs ".join(sorted([normalizar(canal.local), normalizar(canal.visitante)]))
         suelto = sueltos.get(clave)
@@ -1192,6 +1468,11 @@ def armar_partidos(
                 visitante=Equipo("", canal.visitante, "", "", "", None),
             )
         suelto.canales.append(canal.canal)
+    for evento, _ in generales:
+        if evento.liga.canales_propios and not partidos[evento.id].canales:
+            partidos[evento.id].canales.extend(
+                c for c in canales_evento or [] if es_canal_propio(c.nombre, evento.liga)
+            )
     resultado = list(partidos.values()) + list(sueltos.values())
     for partido in resultado:
         unicos = {c.id: c for c in partido.canales}
@@ -1316,35 +1597,38 @@ def para_perfil(
 def _ventana_de(partido: Partido) -> tuple[datetime, datetime] | None:
     if partido.inicio is None:
         return None
-    return partido.inicio - timedelta(minutes=30), partido.inicio + timedelta(hours=3)
+    if partido.estado == "sin_datos":
+        dia = partido.inicio.astimezone(ZONA).replace(hour=0, minute=0, second=0, microsecond=0)
+        return dia.astimezone(UTC), (dia + timedelta(days=1)).astimezone(UTC)
+    duracion = max(_DURACIONES.get(partido.deporte, _DURACION_GENERAL), _DURACION_GENERAL)
+    return partido.inicio - timedelta(minutes=30), partido.inicio + duracion
+
+
+def _de_la_fuente(
+    partidos: list[Partido],
+) -> list[tuple[Partido, Liga, set[str], tuple[datetime, datetime]]]:
+    resultado = []
+    for partido in partidos:
+        liga = LIGAS_POR_CLAVE.get(partido.liga_clave or "")
+        ventana = _ventana_de(partido)
+        if partido.tipo == "evento" and liga is not None and ventana is not None:
+            palabras = _palabras(partido.nombre, partido.competidores, liga)
+            resultado.append((partido, liga, palabras, ventana))
+    return resultado
+
+
+def _programa_corresponde(titulo: str, liga: Liga, palabras: set[str]) -> bool:
+    normal = f" {normalizar(titulo)} "
+    if any(f" {palabra} " in normal for palabra in palabras):
+        return True
+    return not liga.solo_rivales and _menciona(normal, liga)
 
 
 def cruzar_con_guia(
     partidos: list[Partido], guia: Any, canales: list[Any], maximo_canales: int = 8
 ) -> None:
     con_guia = [c for c in canales if getattr(c, "epg_id", None)]
-    for partido in partidos:
-        if partido.tipo != "evento" or partido.liga_clave not in LIGAS_POR_CLAVE:
-            continue
-        ventana = _ventana_de(partido)
-        if ventana is None:
-            continue
-        liga = LIGAS_POR_CLAVE[partido.liga_clave]
-        patron = PALABRAS_GUIA.get(liga.deporte)
-        palabras = palabras_de_evento(
-            Evento(
-                "",
-                liga,
-                partido.inicio,
-                "",
-                "",
-                None,
-                None,
-                partido.nombre,
-                None,
-                partido.competidores,
-            )
-        )
+    for partido, liga, palabras, ventana in _de_la_fuente(partidos):
         ya = {c.id for c in partido.canales}
         for canal in con_guia:
             if canal.id in ya or len(partido.canales) >= maximo_canales:
@@ -1352,20 +1636,22 @@ def cruzar_con_guia(
             for programa in guia.programas.get(canal.epg_id, []):
                 if programa.fin <= ventana[0] or programa.inicio >= ventana[1]:
                     continue
-                titulo = f" {normalizar(programa.titulo)} "
-                if (patron and patron.search(programa.titulo)) or any(
-                    f" {p} " in titulo for p in palabras
-                ):
+                if _programa_corresponde(programa.titulo, liga, palabras):
                     partido.canales.append(canal)
                     ya.add(canal.id)
                     break
 
 
 def eventos_de_guia(
-    guia: Any, canales: list[Any], ahora: datetime, horas: int = 18
+    guia: Any,
+    canales: list[Any],
+    ahora: datetime,
+    partidos: list[Partido] | None = None,
+    horas: int = 18,
 ) -> list[Partido]:
     desde = ahora - timedelta(hours=4)
     hasta = ahora + timedelta(hours=horas)
+    de_la_fuente = _de_la_fuente(partidos or [])
     agrupados: dict[str, Partido] = {}
     for canal in canales:
         epg_id = getattr(canal, "epg_id", None)
@@ -1377,7 +1663,13 @@ def eventos_de_guia(
             deporte = next(
                 (d for d in ("lucha", "combate") if PALABRAS_GUIA[d].search(programa.titulo)), None
             )
-            if deporte is None:
+            if deporte is None or any(
+                liga.deporte == deporte
+                and programa.fin > ventana[0]
+                and programa.inicio < ventana[1]
+                and _programa_corresponde(programa.titulo, liga, palabras)
+                for _, liga, palabras, ventana in de_la_fuente
+            ):
                 continue
             clave = f"{deporte}:{normalizar(programa.titulo)}:{programa.inicio:%Y%m%d%H}"
             partido = agrupados.get(clave)
