@@ -29,7 +29,7 @@ from app.schemas.deportes import (
     Partido,
     RespuestaDeportes,
 )
-from app.services import cache, deportes, guia, sportsdb, xtream
+from app.services import cache, deportes, fuentes_abiertas, guia, sportsdb, xtream
 
 router = APIRouter(tags=["deportes"])
 
@@ -43,7 +43,7 @@ def _catalogo() -> list[Deporte]:
         ligas = [
             LigaDeporte(clave=liga.clave, nombre=liga.nombre)
             for liga in deportes.LIGAS
-            if liga.deporte == clave and liga.tipo == "partido"
+            if liga.deporte == clave and liga.tipo == "partido" and deportes.con_fuente(liga)
         ]
         if ligas:
             resultado.append(Deporte(clave=clave, nombre=nombre, ligas=ligas))
@@ -87,7 +87,9 @@ async def _favoritos(sesion_bd: SesionBD, perfil: Perfil | None) -> list[EquipoF
 
 
 def _es_de_la_fuente_anterior(favorito: EquipoFavorito) -> bool:
-    return not favorito.logo or "espn" in favorito.logo
+    if not favorito.logo or "espn" in favorito.logo:
+        return True
+    return not fuentes_abiertas.es_propio(favorito.liga, favorito.equipo_id)
 
 
 async def _poner_al_dia(
@@ -245,7 +247,7 @@ async def partidos_de_hoy(
     cruzados = await cache.obtener_o_calcular(
         contexto.clave("deportes", deportes.huella(eventos_hoy)), calcular, SEGUNDOS_CRUCE
     )
-    partidos = deportes.con_marcadores(cruzados, eventos_hoy)
+    partidos = deportes.sueltos_al_momento(deportes.con_marcadores(cruzados, eventos_hoy), ahora)
     bloqueadas = await _categorias_bloqueadas(contexto, cliente, control.bloqueos, "en_vivo")
     perfil = await _perfil_del_usuario(sesion_bd, usuario, perfil_id)
     guardados = await _poner_al_dia(

@@ -13,12 +13,14 @@ from zoneinfo import ZoneInfo
 
 import httpx2 as httpx
 
-from app.services import cache, sportsdb
+from app.services import cache, fuentes_abiertas, sportsdb
 
 ZONA = ZoneInfo("America/Mexico_City")
 SEGUNDOS_CALENDARIO = 30 * 60
 SEGUNDOS_CALENDARIO_VACIO = 3 * 3600
 SEGUNDOS_EN_JUEGO = 120
+SEGUNDOS_EN_JUEGO_ABIERTA = 60
+SEGUNDOS_AL_DIA = 300
 SEGUNDOS_REINTENTO = 60
 SEGUNDOS_INTERES = 600
 SEGUNDOS_VIGILANCIA = 300
@@ -298,15 +300,20 @@ LIGAS_POR_CLAVE = {liga.clave: liga for liga in LIGAS}
 
 _DEPORTE_DE_CATEGORIA = [
     (re.compile(r"(?i)mlb|\blmp\b|\blmb\b|lidom|beisbol|béisbol|baseball"), "beisbol"),
-    (re.compile(r"(?i)nfl|ncaa|americano"), "americano"),
     (re.compile(r"(?i)nba|\blnbp\b|basket|básquet|basquet"), "basquet"),
+    (re.compile(r"(?i)nfl|ncaa|americano"), "americano"),
     (re.compile(r"(?i)hockey|nhl"), "hockey"),
     (re.compile(r"(?i)tenis|tennis"), "tenis"),
     (re.compile(r"(?i)golf|pga"), "golf"),
     (re.compile(r"(?i)mma|ufc|box"), "combate"),
     (re.compile(r"(?i)lucha|wwe|cmll|\baaa\b|\baew\b|wrestling"), "lucha"),
     (re.compile(r"(?i)racing|f1|motor|nascar|indycar|moto ?gp"), "motor"),
-    (re.compile(r"(?i)futbol|fútbol|soccer|liga|uefa|concacaf"), "futbol"),
+    (
+        re.compile(
+            r"(?i)futbol|fútbol|soccer|liga|uefa|concacaf|champions|premier|bundesliga|ligue|copa"
+        ),
+        "futbol",
+    ),
 ]
 _CATEGORIA_DEPORTIVA = re.compile(r"(?i)\bppv\b|deport|sport")
 _SEPARADOR_VS = re.compile(r"\s+(?:vs\.?|v\.|@)\s+", re.IGNORECASE)
@@ -315,6 +322,37 @@ _HORA = re.compile(r"(?i)\b\d{1,2}:\d{2}\s*(?:am|pm)?\b")
 _FECHA = re.compile(r"\b(\d{1,2})/(\d{1,2})\b")
 _ETIQUETA = re.compile(r"(?i)^.*\bcdmx\.\s+(?:[^.]{2,40}\.\s+)?")
 _VISITA = re.compile(r"(?i)/\s*(.+?)\s+en\s+(.+?)\s+-\s+\d{1,2}:\d{2}")
+_HORARIO = re.compile(r"(?i)\b(\d{1,2}):(\d{2})\s+cdmx\.\s+(?:([^.]{2,40})\.\s+)?")
+_TEMPORADA = re.compile(r"\s+(?:19|20)\d{2}(?:[/-]\d{2,4})?$")
+_SIGLAS = {
+    "fifa",
+    "uefa",
+    "afc",
+    "caf",
+    "mx",
+    "nfl",
+    "nba",
+    "wnba",
+    "nhl",
+    "mlb",
+    "lmp",
+    "lmb",
+    "lnbp",
+    "mls",
+    "ncaa",
+    "fa",
+    "efl",
+    "usa",
+    "ufc",
+    "wwe",
+    "aaa",
+    "cmll",
+    "aew",
+    "atp",
+    "wta",
+    "pga",
+    "g",
+}
 _RUIDO = re.compile(r"(?i)\(.*?\)|\ben espa[nñ]ol\b|\*|\bhd\b|\bfhd\b|ᵁᴴᴰ")
 _FEMENIL = re.compile(r"(?i)\bfem(?:enil)?\b|\bwomen\b")
 _PALABRAS_VACIAS = {"fc", "cf", "sc", "ac", "club", "de", "the", "cd", "ca", "afc", "sk"}
@@ -349,6 +387,7 @@ class Evento:
     logo: str | None = None
     competidores: tuple[str, ...] = ()
     fase: str = ""
+    consultado: float | None = None
 
 
 @dataclass
@@ -359,6 +398,9 @@ class CanalPartido:
     visitante: str
     femenil: bool
     de_hoy: bool = True
+    inicio: datetime | None = None
+    liga: str = ""
+    liga_clave: str | None = None
 
 
 @dataclass
@@ -457,6 +499,46 @@ def leer_canal(nombre: str, hoy: date) -> tuple[str, str] | None:
     if len(normalizar(local)) < 2 or len(normalizar(visitante)) < 2:
         return None
     return local, visitante
+
+
+def _compacto(texto: str) -> str:
+    texto = unicodedata.normalize("NFKD", (texto or "").translate(_LETRAS))
+    return re.sub(
+        r"[^a-z0-9]+", "", "".join(c for c in texto if not unicodedata.combining(c)).lower()
+    )
+
+
+_LIGAS_POR_NOMBRE = {
+    _compacto(nombre): liga
+    for liga in reversed(LIGAS)
+    for nombre in (liga.clave, liga.nombre_fuente, liga.nombre)
+}
+
+
+def horario_del_canal(nombre: str, hoy: date) -> tuple[datetime | None, str]:
+    hallado = _HORARIO.search(nombre)
+    dia = fecha_del_canal(nombre, hoy)
+    if hallado is None or dia is None:
+        return None, ""
+    hora, minuto = int(hallado.group(1)), int(hallado.group(2))
+    if hora > 23 or minuto > 59:
+        return None, ""
+    inicio = datetime(dia.year, dia.month, dia.day, hora, minuto, tzinfo=ZONA)
+    return inicio.astimezone(UTC), (hallado.group(3) or "").strip()
+
+
+def _liga_de_etiqueta(etiqueta: str, femenil: bool) -> Liga | None:
+    liga = _LIGAS_POR_NOMBRE.get(_compacto(_TEMPORADA.sub("", etiqueta)))
+    if liga is not None and liga.clave == "mex.1" and femenil:
+        return LIGAS_POR_CLAVE["mex.w.1"]
+    return liga
+
+
+def _titulo_de_etiqueta(etiqueta: str) -> str:
+    return " ".join(
+        parte if parte.lower() in _SIGLAS or any(c.isdigit() for c in parte) else parte.capitalize()
+        for parte in etiqueta.split()
+    )
 
 
 def _alias(equipo: Equipo) -> set[str]:
@@ -683,6 +765,7 @@ _arrancado = False
 
 def olvidar() -> None:
     global _trabajador, _ultimo_interes, _ultimo_aviso, _arrancado
+    fuentes_abiertas.reiniciar()
     _calendarios.clear()
     _conocidos.clear()
     _vistos.clear()
@@ -766,7 +849,8 @@ def _equipo_de_evento(datos: dict[str, Any], lado: str, liga: Liga, con_marcador
         equipo = replace(conocido, nombre=nombre or conocido.nombre)
     else:
         equipo = Equipo(identificador, nombre, "", "", "", None, alias=_apodos(nombre, liga))
-    equipo = replace(equipo, logo=_imagen(datos.get(f"str{lado}TeamBadge")) or equipo.logo)
+    logo = datos.get(f"logo{lado}") or _imagen(datos.get(f"str{lado}TeamBadge"))
+    equipo = replace(equipo, logo=logo or equipo.logo)
     _recordar(liga, equipo)
     puntos = datos.get(f"int{lado}Score")
     if con_marcador and puntos not in (None, ""):
@@ -864,6 +948,7 @@ def _evento_de(datos: dict[str, Any], liga: Liga) -> Evento | None:
         local=_equipo_de_evento(datos, "Home", liga, con_marcador),
         visitante=_equipo_de_evento(datos, "Away", liga, con_marcador),
         fase=str(datos.get("strStatus") or "").strip().upper(),
+        consultado=datos.get("consultado"),
     )
 
 
@@ -877,6 +962,11 @@ def _sin_marcador(equipo: Equipo | None) -> Equipo | None:
     return replace(equipo, marcador=None) if equipo is not None else None
 
 
+def _al_dia(evento: Evento) -> bool:
+    consultado = evento.consultado
+    return consultado is not None and time.monotonic() - consultado <= SEGUNDOS_AL_DIA
+
+
 def _al_momento(evento: Evento, ahora: datetime) -> Evento:
     if evento.estado in ("terminado", "sin_datos"):
         return evento
@@ -888,7 +978,7 @@ def _al_momento(evento: Evento, ahora: datetime) -> Evento:
             return replace(evento, estado="programado", detalle=detalle)
         if transcurrido <= duracion + _MARGEN:
             limite = _LIMITES_DE_FASE.get(evento.liga.deporte, {}).get(evento.fase)
-            if limite is None or transcurrido <= timedelta(minutes=limite):
+            if limite is None or _al_dia(evento) or transcurrido <= timedelta(minutes=limite):
                 return evento
             return replace(
                 evento,
@@ -948,11 +1038,29 @@ def _es_de_hoy(evento: Evento, ahora: datetime) -> bool:
         primero = evento.inicio.astimezone(ZONA).date()
         return primero <= hoy <= primero + timedelta(days=evento.liga.dias - 1)
     if evento.estado == "terminado":
-        return evento.inicio >= ahora - timedelta(hours=HORAS_TERMINADOS + 4) and (
-            evento.inicio.astimezone(ZONA).date() == ahora.astimezone(ZONA).date()
-            or evento.inicio >= ahora - timedelta(hours=HORAS_TERMINADOS)
-        )
+        return _reciente(evento.inicio, ahora)
     return evento.inicio.astimezone(ZONA).date() == ahora.astimezone(ZONA).date()
+
+
+def _reciente(inicio: datetime, ahora: datetime) -> bool:
+    return inicio >= ahora - timedelta(hours=HORAS_TERMINADOS + 4) and (
+        inicio.astimezone(ZONA).date() == ahora.astimezone(ZONA).date()
+        or inicio >= ahora - timedelta(hours=HORAS_TERMINADOS)
+    )
+
+
+def _abierta(liga: Liga) -> bool:
+    return fuentes_abiertas.tiene(liga.clave)
+
+
+def con_fuente(liga: Liga) -> bool:
+    return _abierta(liga) or sportsdb.configurada()
+
+
+def _disponible(liga: Liga) -> bool:
+    if _abierta(liga):
+        return not fuentes_abiertas.en_pausa(liga.clave)
+    return sportsdb.configurada() and not sportsdb.en_pausa()
 
 
 def _avisar_sin_fuente() -> None:
@@ -961,7 +1069,8 @@ def _avisar_sin_fuente() -> None:
     if not _ultimo_aviso or momento - _ultimo_aviso >= SEGUNDOS_ENTRE_AVISOS:
         _ultimo_aviso = momento
         registro.warning(
-            "Deportes sin marcadores ni horarios: falta SPORTSDB_CLAVE_API en el archivo .env"
+            "Falta SPORTSDB_CLAVE_API en el archivo .env: solo hay horarios y marcadores de %s",
+            ", ".join(liga.nombre for liga in LIGAS if _abierta(liga)),
         )
 
 
@@ -997,6 +1106,12 @@ def _seguimientos(
 ) -> dict[_Trabajo, float | None]:
     momento = time.monotonic()
     unidades: dict[_Trabajo, float | None] = {}
+    if _abierta(liga):
+        en_juego = {e.id for e in calendario.eventos if _en_juego(e, ahora)}
+        for dia, (consultado, lista) in calendario.dias.items():
+            if liga.tipo == "partido" and any(str(d.get("idEvent")) in en_juego for d in lista):
+                unidades[_Trabajo(liga, "dia", dia=dia)] = momento - consultado
+        return unidades
     for evento in calendario.eventos:
         if not _en_juego(evento, ahora):
             continue
@@ -1037,10 +1152,13 @@ def _elegir(ahora: datetime) -> _Trabajo | None:
     hoy = ahora.astimezone(UTC).date()
     dias = sorted(_dias_a_consultar(ahora), key=lambda dia: dia != hoy)
     nuevos: list[_Trabajo] = []
+    al_momento: dict[_Trabajo, float] = {}
     en_juego: dict[_Trabajo, float] = {}
     vencidos: dict[_Trabajo, float] = {}
     sin_equipos: list[_Trabajo] = []
-    for liga in _ORDEN_DE_CONSULTA:
+    for liga in sorted(_ORDEN_DE_CONSULTA, key=lambda liga: not _abierta(liga)):
+        if not _disponible(liga):
+            continue
         calendario = _calendarios.setdefault(liga.clave, _Calendario())
         if liga.dias > 1:
             trabajo = _Trabajo(liga, "extremos")
@@ -1068,8 +1186,10 @@ def _elegir(ahora: datetime) -> _Trabajo | None:
         for trabajo, edad in _seguimientos(liga, calendario, ahora).items():
             if edad is None:
                 nuevos.append(trabajo)
-            else:
+            elif not _abierta(liga):
                 en_juego[trabajo] = edad
+            elif edad >= SEGUNDOS_EN_JUEGO_ABIERTA:
+                al_momento[trabajo] = edad
         if calendario.eventos and liga.tipo == "partido" and liga.clave not in _equipos_pedidos:
             sin_equipos.append(_Trabajo(liga, "equipos"))
     grupos: list[list[_Trabajo]] = [nuevos]
@@ -1077,6 +1197,7 @@ def _elegir(ahora: datetime) -> _Trabajo | None:
         intervalo = max(SEGUNDOS_EN_JUEGO, len(en_juego) * 2 * sportsdb.paso())
         atrasados = [trabajo for trabajo, edad in en_juego.items() if edad >= intervalo]
         grupos = [
+            sorted(al_momento, key=lambda trabajo: al_momento[trabajo], reverse=True),
             sorted(atrasados, key=lambda trabajo: en_juego[trabajo], reverse=True),
             nuevos,
             sorted(vencidos, key=lambda trabajo: vencidos[trabajo], reverse=True),
@@ -1092,7 +1213,12 @@ def _elegir(ahora: datetime) -> _Trabajo | None:
 async def _ejecutar(trabajo: _Trabajo, cliente: httpx.AsyncClient, calendario: _Calendario) -> None:
     liga = trabajo.liga
     if trabajo.tipo == "dia" and trabajo.dia is not None:
-        lista = await sportsdb.eventos_del_dia(cliente, liga.fuente, trabajo.dia)
+        if _abierta(liga):
+            lista = await fuentes_abiertas.eventos_del_dia(cliente, liga.clave, trabajo.dia)
+            for datos in lista:
+                datos.update(idLeague=liga.fuente, consultado=time.monotonic())
+        else:
+            lista = await sportsdb.eventos_del_dia(cliente, liga.fuente, trabajo.dia)
         calendario.dias[trabajo.dia] = (time.monotonic(), lista)
     elif trabajo.tipo == "extremos":
         ultimos = await sportsdb.ultimos_de_liga(cliente, liga.fuente)
@@ -1149,8 +1275,6 @@ async def _trabajar(cliente: httpx.AsyncClient, inicio: datetime) -> None:
             await _ejecutar(trabajo, cliente, calendario)
         except sportsdb.FuenteNoDisponible:
             _aplazar(trabajo, calendario, SEGUNDOS_REINTENTO)
-            if sportsdb.en_pausa():
-                return
             continue
         except Exception:
             registro.exception("No se pudo actualizar %s (%s)", trabajo.liga.nombre, trabajo.tipo)
@@ -1166,18 +1290,17 @@ def _despertar(cliente: httpx.AsyncClient, ahora: datetime) -> asyncio.Task | No
     tarea = _trabajador
     if tarea is not None and (tarea.done() or tarea.get_loop() is not bucle):
         tarea = _trabajador = None
-    if tarea is None and not sportsdb.en_pausa() and _elegir(ahora) is not None:
+    if tarea is None and _elegir(ahora) is not None:
         tarea = _trabajador = bucle.create_task(_trabajar(cliente, ahora))
     return tarea
 
 
 async def vigilar(cliente: Callable[[], httpx.AsyncClient]) -> None:
     while True:
-        if sportsdb.configurada():
-            try:
-                _despertar(cliente(), datetime.now(UTC))
-            except Exception:
-                registro.exception("No se pudo revisar el calendario de deportes")
+        try:
+            _despertar(cliente(), datetime.now(UTC))
+        except Exception:
+            registro.exception("No se pudo revisar el calendario de deportes")
         await asyncio.sleep(SEGUNDOS_VIGILANCIA)
 
 
@@ -1196,7 +1319,6 @@ async def eventos_de_hoy(cliente: httpx.AsyncClient, ahora: datetime) -> list[Ev
     global _ultimo_interes, _arrancado
     if not sportsdb.configurada():
         _avisar_sin_fuente()
-        return []
     _ultimo_interes = time.monotonic()
     tarea = _despertar(cliente, ahora)
     if tarea is not None and not _arrancado and not _hay_datos():
@@ -1235,7 +1357,7 @@ def _equipo_de_lista(datos: dict[str, Any], liga: Liga) -> Equipo | None:
         corto="",
         abreviatura=str(datos.get("strTeamShort") or "").strip(),
         apodo="",
-        logo=_imagen(datos.get("strBadge")),
+        logo=datos.get("logo") or _imagen(datos.get("strBadge")),
         alias=alternos + _apodos(nombre, liga),
     )
 
@@ -1273,18 +1395,24 @@ async def equipos_de_liga(
     liga: Liga, cliente: httpx.AsyncClient, urgente: bool = False
 ) -> list[Equipo]:
     clave = f"deportes:equipos:{liga.clave}"
+    minimo = 1 if _abierta(liga) else MINIMO_EQUIPOS
     recien_consultada = False
 
     async def consultar() -> list[Equipo]:
         nonlocal recien_consultada
         recien_consultada = True
         encontrados: dict[str, Equipo] = {}
-        for datos in await sportsdb.equipos_de_liga(cliente, liga.nombre_fuente, urgente):
-            equipo = _equipo_de_lista(datos, liga) if liga.fuente in _ligas_de(datos) else None
+        if _abierta(liga):
+            lista = await fuentes_abiertas.equipos_de_liga(cliente, liga.clave)
+        else:
+            lista = await sportsdb.equipos_de_liga(cliente, liga.nombre_fuente, urgente)
+            lista = [datos for datos in lista if liga.fuente in _ligas_de(datos)]
+        for datos in lista:
+            equipo = _equipo_de_lista(datos, liga)
             if equipo is not None:
                 encontrados[equipo.id] = _conocidos[equipo.id] = equipo
                 _recordar(liga, equipo)
-        if liga.tipo == "partido" and len(encontrados) < MINIMO_EQUIPOS:
+        if liga.tipo == "partido" and len(encontrados) < minimo and not _abierta(liga):
             try:
                 for equipo in await _equipos_de_la_temporada(liga, cliente, urgente):
                     encontrados.setdefault(equipo.id, equipo)
@@ -1295,7 +1423,7 @@ async def equipos_de_liga(
         return sorted(encontrados.values(), key=lambda e: normalizar(e.nombre))
 
     equipos = await cache.obtener_o_calcular(clave, consultar, SEGUNDOS_EQUIPOS)
-    if recien_consultada and liga.tipo == "partido" and len(equipos) < MINIMO_EQUIPOS:
+    if recien_consultada and liga.tipo == "partido" and len(equipos) < minimo:
         cache.guardar(clave, equipos, SEGUNDOS_EQUIPOS_INCOMPLETOS)
     return equipos
 
@@ -1311,14 +1439,25 @@ def canales_con_partido(
         leido = leer_canal(canal.nombre, hoy)
         if leido is None:
             continue
+        femenil = bool(_FEMENIL.search(canal.nombre))
+        inicio, etiqueta = horario_del_canal(canal.nombre, hoy)
+        liga = _liga_de_etiqueta(etiqueta, femenil) if etiqueta else None
+        deporte = _deporte_del_canal(categoria, canal.nombre)
+        if liga is not None:
+            deporte = liga.deporte
+        elif deporte_de_categoria(etiqueta) != "otros":
+            deporte = deporte_de_categoria(etiqueta)
         resultado.append(
             CanalPartido(
                 canal=canal,
-                deporte=_deporte_del_canal(categoria, canal.nombre),
+                deporte=deporte,
                 local=leido[0],
                 visitante=leido[1],
-                femenil=bool(_FEMENIL.search(canal.nombre)),
+                femenil=femenil,
                 de_hoy=fecha_del_canal(canal.nombre, hoy) == hoy,
+                inicio=inicio,
+                liga=liga.nombre if liga is not None else _titulo_de_etiqueta(etiqueta),
+                liga_clave=liga.clave if liga is not None else None,
             )
         )
     return resultado
@@ -1467,6 +1606,11 @@ def armar_partidos(
                 local=Equipo("", canal.local, "", "", "", None),
                 visitante=Equipo("", canal.visitante, "", "", "", None),
             )
+        if suelto.inicio is None and canal.inicio is not None:
+            suelto.inicio, suelto.estado = canal.inicio, "programado"
+            suelto.liga, suelto.liga_clave = canal.liga, canal.liga_clave
+            if canal.deporte != "otros":
+                suelto.deporte = canal.deporte
         suelto.canales.append(canal.canal)
     for evento, _ in generales:
         if evento.liga.canales_propios and not partidos[evento.id].canales:
@@ -1513,6 +1657,19 @@ def con_marcadores(partidos: list[Partido], eventos: list[Evento]) -> list[Parti
                 ),
             )
         )
+    return resultado
+
+
+def sueltos_al_momento(partidos: list[Partido], ahora: datetime) -> list[Partido]:
+    resultado = []
+    for partido in partidos:
+        suelto = partido.id.startswith("canal:") and partido.estado != "sin_datos"
+        if not suelto or partido.inicio is None or ahora < partido.inicio:
+            resultado.append(partido)
+        elif ahora - partido.inicio <= _DURACIONES.get(partido.deporte, _DURACION_GENERAL):
+            resultado.append(replace(partido, estado="en_vivo", detalle="En juego"))
+        elif _reciente(partido.inicio, ahora):
+            resultado.append(replace(partido, estado="terminado", detalle="Final"))
     return resultado
 
 
