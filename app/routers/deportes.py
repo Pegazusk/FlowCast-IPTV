@@ -29,11 +29,12 @@ from app.schemas.deportes import (
     Partido,
     RespuestaDeportes,
 )
-from app.services import cache, deportes, guia, xtream
+from app.services import cache, deportes, guia, sportsdb, xtream
 
 router = APIRouter(tags=["deportes"])
 
 SEGUNDOS_CRUCE = 300
+PARECIDO_MINIMO = 0.9
 
 
 def _catalogo() -> list[Deporte]:
@@ -58,8 +59,8 @@ def _liga(clave: str) -> deportes.Liga:
 
 async def _equipos(liga: deportes.Liga, cliente: httpx.AsyncClient) -> list[deportes.Equipo]:
     try:
-        return await deportes.equipos_de_liga(liga, cliente)
-    except (httpx.HTTPError, ValueError, KeyError, IndexError) as error:
+        return await deportes.equipos_de_liga(liga, cliente, urgente=True)
+    except sportsdb.FuenteNoDisponible as error:
         raise HTTPException(
             status.HTTP_502_BAD_GATEWAY, detail="No se pudo consultar la lista de equipos"
         ) from error
@@ -83,6 +84,55 @@ async def _favoritos(sesion_bd: SesionBD, perfil: Perfil | None) -> list[EquipoF
         .order_by(EquipoFavorito.creado_en)
     )
     return list((await sesion_bd.execute(consulta)).scalars())
+
+
+def _es_de_la_fuente_anterior(favorito: EquipoFavorito) -> bool:
+    return not favorito.logo or "espn" in favorito.logo
+
+
+async def _poner_al_dia(
+    sesion_bd: SesionBD,
+    favoritos: list[EquipoFavorito],
+    equipos: dict[str, list[deportes.Equipo]],
+) -> list[EquipoFavorito]:
+    resultado = []
+    cambio = False
+    for favorito in favoritos:
+        candidatos = [e for e in equipos.get(favorito.liga, []) if e.id]
+        vigente = any(e.id == favorito.equipo_id for e in candidatos)
+        if not candidatos or vigente or not _es_de_la_fuente_anterior(favorito):
+            resultado.append(favorito)
+            continue
+        nuevo = max(candidatos, key=lambda e: deportes.parecido(favorito.nombre, e))
+        if deportes.parecido(favorito.nombre, nuevo) < PARECIDO_MINIMO:
+            resultado.append(favorito)
+            continue
+        cambio = True
+        actual = await sesion_bd.get(EquipoFavorito, (favorito.perfil_id, favorito.liga, nuevo.id))
+        if actual is None:
+            actual = EquipoFavorito(
+                perfil_id=favorito.perfil_id,
+                liga=favorito.liga,
+                equipo_id=nuevo.id,
+                deporte=favorito.deporte,
+                nombre=nuevo.nombre,
+                logo=nuevo.logo,
+                creado_en=favorito.creado_en,
+            )
+            sesion_bd.add(actual)
+        await sesion_bd.delete(favorito)
+        resultado.append(actual)
+    if cambio:
+        await sesion_bd.commit()
+    return resultado
+
+
+def _equipos_de(partidos: list[deportes.Partido]) -> dict[str, list[deportes.Equipo]]:
+    equipos: dict[str, list[deportes.Equipo]] = {}
+    for partido in partidos:
+        if partido.liga_clave and partido.local is not None and partido.visitante is not None:
+            equipos.setdefault(partido.liga_clave, []).extend([partido.local, partido.visitante])
+    return equipos
 
 
 def _respuesta_favorito(favorito: EquipoFavorito) -> EquipoFavoritoRespuesta:
@@ -113,7 +163,8 @@ async def equipos_de_liga(
     datos = _liga(liga)
     equipos = await _equipos(datos, cliente)
     perfil = await _perfil_del_usuario(sesion_bd, usuario, perfil_id)
-    marcados = {f.equipo_id for f in await _favoritos(sesion_bd, perfil) if f.liga == liga}
+    favoritos = await _poner_al_dia(sesion_bd, await _favoritos(sesion_bd, perfil), {liga: equipos})
+    marcados = {f.equipo_id for f in favoritos if f.liga == liga}
     return [
         EquipoLiga(id=e.id, nombre=e.nombre, logo=e.logo, favorito=e.id in marcados)
         for e in equipos
@@ -174,30 +225,33 @@ async def partidos_de_hoy(
     eventos: Annotated[bool, Query(description="Incluir F1, UFC, golf, box y lucha")] = False,
 ) -> RespuestaDeportes:
     ahora = datetime.now(UTC)
+    eventos_hoy = await deportes.eventos_de_hoy(cliente, ahora)
 
     async def calcular() -> list[deportes.Partido]:
-        canales, categorias, eventos_espn = await _datos_de_partidos(contexto, cliente, ahora)
+        canales, categorias = await _datos_de_partidos(contexto, cliente)
         nombres = {c.id: c.nombre for c in categorias}
         hoy = ahora.astimezone(deportes.ZONA).date()
         deportivos = deportes.canales_deportivos(canales, nombres, hoy)
         armados = deportes.armar_partidos(
-            eventos_espn, deportes.canales_con_partido(canales, nombres, hoy), deportivos
+            eventos_hoy, deportes.canales_con_partido(canales, nombres, hoy), deportivos
         )
-        deportes.completar_logos(armados, await deportes.indice_de_logos(cliente))
+        deportes.completar_logos(armados, deportes.indice_de_logos())
         completa = await _guia_o_nada(contexto, cliente)
         if completa is not None:
             deportes.cruzar_con_guia(armados, completa, deportivos)
             armados.extend(deportes.eventos_de_guia(completa, deportivos, ahora))
         return armados
 
-    cruzados = await cache.obtener_o_calcular(contexto.clave("deportes"), calcular, SEGUNDOS_CRUCE)
-    try:
-        partidos = deportes.con_marcadores(cruzados, await deportes.eventos_de_hoy(cliente, ahora))
-    except (httpx.HTTPError, ValueError, KeyError, IndexError):
-        partidos = cruzados
+    cruzados = await cache.obtener_o_calcular(
+        contexto.clave("deportes", deportes.huella(eventos_hoy)), calcular, SEGUNDOS_CRUCE
+    )
+    partidos = deportes.con_marcadores(cruzados, eventos_hoy)
     bloqueadas = await _categorias_bloqueadas(contexto, cliente, control.bloqueos, "en_vivo")
     perfil = await _perfil_del_usuario(sesion_bd, usuario, perfil_id)
-    favoritos = {(f.liga, f.equipo_id) for f in await _favoritos(sesion_bd, perfil)}
+    guardados = await _poner_al_dia(
+        sesion_bd, await _favoritos(sesion_bd, perfil), _equipos_de(partidos)
+    )
+    favoritos = {(f.liga, f.equipo_id) for f in guardados}
     visibles = deportes.para_perfil(
         partidos,
         favoritos,
@@ -220,15 +274,14 @@ async def _guia_o_nada(contexto, cliente) -> guia.Guia | None:
         return None
 
 
-async def _datos_de_partidos(contexto, cliente, ahora):
+async def _datos_de_partidos(contexto, cliente):
     canales = await _lista_completa(contexto, cliente, "en_vivo")
     categorias = await _consultar(
         contexto.clave("categorias", "en_vivo"),
         SEGUNDOS_LISTAS,
         lambda: xtream.obtener_categorias(contexto.credenciales, "en_vivo", cliente=cliente),
     )
-    eventos = await deportes.eventos_de_hoy(cliente, ahora)
-    return canales, categorias, eventos
+    return canales, categorias
 
 
 def _equipo(equipo: deportes.Equipo | None) -> EquipoPartido | None:

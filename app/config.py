@@ -26,6 +26,8 @@ class Configuracion(BaseSettings):
     musica_carpeta: str | None = None
     tmdb_clave_api: str | None = None
     omdb_clave_api: str | None = None
+    sportsdb_clave_api: str | None = None
+    sportsdb_peticiones_por_minuto: int = Field(default=8, ge=1, le=600)
     opensubtitles_clave_api: str | None = None
     opensubtitles_usuario: str | None = None
     opensubtitles_contrasena: str | None = None

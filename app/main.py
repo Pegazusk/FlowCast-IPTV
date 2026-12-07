@@ -34,7 +34,8 @@ from app.routers import (
     saltos,
     subtitulos,
 )
-from app.routers.conexiones import cerrar_clientes
+from app.routers.conexiones import cerrar_clientes, cliente_compartido
+from app.services import deportes as calendario_deportivo
 from app.services import trailers
 from app.services.precalentar import precalentar
 
@@ -43,10 +44,14 @@ from app.services.precalentar import precalentar
 async def ciclo_vida(_aplicacion: FastAPI) -> AsyncIterator[None]:
     async with motor.connect() as conexion:
         await conexion.execute(text("SELECT 1"))
-    tarea = asyncio.create_task(precalentar()) if configuracion.precalentar_catalogo else None
+    tareas = []
+    if configuracion.precalentar_catalogo:
+        tareas.append(asyncio.create_task(precalentar()))
+        tareas.append(asyncio.create_task(calendario_deportivo.vigilar(cliente_compartido)))
     yield
-    if tarea is not None:
+    for tarea in tareas:
         tarea.cancel()
+    calendario_deportivo.detener()
     await cerrar_clientes()
     await motor.dispose()
 

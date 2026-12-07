@@ -37,3 +37,4 @@ target-version = "py313"
 
 [tool.ruff.lint.per-file-ignores]
 "app/services/cache.py" = ["BLE001"]
+"app/services/deportes.py" = ["BLE001"]
