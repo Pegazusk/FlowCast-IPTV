@@ -26,13 +26,21 @@ SERVICIOS = {
     "lmb": "MLB Stats API",
     "nhl": "NHL",
     "f1": "Jolpica F1",
+    "beisbol.resto": "MLB Stats API",
 }
 _PREFIJOS = {"mlb": "mlb-", "lmp": "mlb-", "lmb": "mlb-", "nhl": "nhl-"}
 _LIGAS_DE_BEISBOL = {
     "mlb": {"sportId": "1"},
     "lmp": {"sportId": "17", "leagueId": "132"},
     "lmb": {"sportId": "23", "leagueId": "125"},
+    "beisbol.resto": {"sportId": "17"},
 }
+_LIGAS_DE_INVIERNO = {
+    131: "LIDOM",
+    133: "Liga de Puerto Rico",
+    135: "Liga Venezolana",
+}
+_BEISBOL_DEL_CATALOGO = {132}
 _ACENTOS = {
     "Aguilas": "Águilas",
     "Aguila": "Águila",
@@ -46,6 +54,9 @@ _ACENTOS = {
     "Mexico": "México",
     "Union": "Unión",
     "Queretaro": "Querétaro",
+    "Cibaenas": "Cibaeñas",
+    "Mayaguez": "Mayagüez",
+    "Anzoategui": "Anzoátegui",
 }
 _SIN_ACENTO = re.compile(r"\b(" + "|".join(_ACENTOS) + r")\b")
 _SESIONES_DE_FORMULA = (
@@ -193,10 +204,16 @@ def _juego_de_beisbol(juego: dict[str, Any], liga: str) -> dict[str, Any] | None
     visitante = _equipo_de_beisbol(visita.get("team") or {}, liga)
     if not juego.get("gamePk") or not juego.get("gameDate") or not local or not visitante:
         return None
+    torneo = (casa.get("team") or {}).get("league")
+    torneo = torneo if isinstance(torneo, dict) else {}
+    numero = torneo.get("id")
+    if liga == "beisbol.resto" and numero in _BEISBOL_DEL_CATALOGO:
+        return None
     return {
         "idEvent": f"mlb-{juego['gamePk']}",
         "strTimestamp": str(juego["gameDate"]),
         "strStatus": _estado_de_beisbol(juego),
+        "strLeague": _LIGAS_DE_INVIERNO.get(numero) or _texto(torneo.get("name")),
         **_lado("Home", local, casa.get("score")),
         **_lado("Away", visitante, visita.get("score")),
     }

@@ -29,7 +29,7 @@ from app.schemas.deportes import (
     Partido,
     RespuestaDeportes,
 )
-from app.services import cache, deportes, fuentes_abiertas, guia, sportsdb, xtream
+from app.services import cache, deportes, guia, sportsdb, xtream
 
 router = APIRouter(tags=["deportes"])
 
@@ -89,7 +89,7 @@ async def _favoritos(sesion_bd: SesionBD, perfil: Perfil | None) -> list[EquipoF
 def _es_de_la_fuente_anterior(favorito: EquipoFavorito) -> bool:
     if not favorito.logo or "espn" in favorito.logo:
         return True
-    return not fuentes_abiertas.es_propio(favorito.liga, favorito.equipo_id)
+    return not deportes.es_propio(favorito.liga, favorito.equipo_id)
 
 
 async def _poner_al_dia(
@@ -228,6 +228,7 @@ async def partidos_de_hoy(
 ) -> RespuestaDeportes:
     ahora = datetime.now(UTC)
     eventos_hoy = await deportes.eventos_de_hoy(cliente, ahora)
+    resto = deportes.resto_de_hoy(ahora)
 
     async def calcular() -> list[deportes.Partido]:
         canales, categorias = await _datos_de_partidos(contexto, cliente)
@@ -235,7 +236,10 @@ async def partidos_de_hoy(
         hoy = ahora.astimezone(deportes.ZONA).date()
         deportivos = deportes.canales_deportivos(canales, nombres, hoy)
         armados = deportes.armar_partidos(
-            eventos_hoy, deportes.canales_con_partido(canales, nombres, hoy), deportivos
+            eventos_hoy,
+            deportes.canales_con_partido(canales, nombres, hoy),
+            deportivos,
+            resto=resto,
         )
         deportes.completar_logos(armados, deportes.indice_de_logos())
         completa = await _guia_o_nada(contexto, cliente)
@@ -244,10 +248,11 @@ async def partidos_de_hoy(
             armados.extend(deportes.eventos_de_guia(completa, deportivos, ahora, armados))
         return armados
 
+    al_dia = eventos_hoy + resto
     cruzados = await cache.obtener_o_calcular(
-        contexto.clave("deportes", deportes.huella(eventos_hoy)), calcular, SEGUNDOS_CRUCE
+        contexto.clave("deportes", deportes.huella(al_dia)), calcular, SEGUNDOS_CRUCE
     )
-    partidos = deportes.sueltos_al_momento(deportes.con_marcadores(cruzados, eventos_hoy), ahora)
+    partidos = deportes.sueltos_al_momento(deportes.con_marcadores(cruzados, al_dia), ahora)
     bloqueadas = await _categorias_bloqueadas(contexto, cliente, control.bloqueos, "en_vivo")
     perfil = await _perfil_del_usuario(sesion_bd, usuario, perfil_id)
     guardados = await _poner_al_dia(
@@ -259,6 +264,7 @@ async def partidos_de_hoy(
         favoritos,
         lambda canal: control.desbloqueado or not _esta_bloqueado(canal, bloqueadas),
     )
+    deportes.seguir(visibles)
     if not eventos:
         visibles = [p for p in visibles if p.tipo == "partido"]
     return RespuestaDeportes(
