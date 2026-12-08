@@ -324,6 +324,8 @@ _DEPORTE_DE_CATEGORIA = [
     ),
 ]
 _CATEGORIA_DEPORTIVA = re.compile(r"(?i)\bppv\b|deport|sport")
+_COLEGIAL = re.compile(r"(?i)\bncaa")
+_ESCUELAS = re.compile(r"(?i)\b(?:university|college|conference)\b")
 _SEPARADOR_VS = re.compile(r"\s+(?:vs\.?|v\.|@)\s+", re.IGNORECASE)
 _CORTES = re.compile(r"\s*(?:\|+|=|\[|\s-\s|\s/\s|\s{2,})\s*")
 _HORA = re.compile(r"(?i)\b\d{1,2}:\d{2}\s*(?:am|pm)?\b")
@@ -1669,6 +1671,8 @@ def canales_con_partido(
             deporte = liga.deporte
         elif deporte_de_categoria(etiqueta) != "otros":
             deporte = deporte_de_categoria(etiqueta)
+        if liga is None and _es_colegial(deporte, categoria, canal.nombre):
+            continue
         resultado.append(
             CanalPartido(
                 canal=canal,
@@ -1683,6 +1687,12 @@ def canales_con_partido(
             )
         )
     return resultado
+
+
+def _es_colegial(deporte: str, categoria: str, nombre: str) -> bool:
+    if deporte == "basquet" and _COLEGIAL.search(f"{categoria} {nombre}"):
+        return True
+    return deporte in ("basquet", "otros") and bool(_ESCUELAS.search(nombre))
 
 
 def _deporte_del_canal(categoria: str, nombre: str) -> str:
@@ -1820,6 +1830,12 @@ def armar_partidos(
         )
         if evento is None and canal.canal.id not in asignados:
             evento = _del_resto(canal, del_resto)
+            if (
+                evento is not None
+                and evento.liga.deporte == "basquet"
+                and _COLEGIAL.search(evento.competencia)
+            ):
+                continue
             if evento is not None and evento.id not in partidos:
                 partidos[evento.id] = _partido_de(evento)
             if evento is not None and canal.liga and partidos[evento.id].liga_clave is None:
