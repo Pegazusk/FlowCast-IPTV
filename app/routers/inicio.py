@@ -26,6 +26,8 @@ DIAS_MAS_VISTO = 14
 TIPOS = ("pelicula", "serie")
 PORTADAS_POR_FILA = 4
 SEGUNDOS_LOGO = 7 * 24 * 3600
+MAXIMO_INDICES = 12
+CAMPOS = {"pelicula": "peliculas", "serie": "series"}
 
 
 class Portada(BaseModel):
@@ -63,6 +65,26 @@ class _Indice:
             if elemento is not None and elemento.id not in excluir and elemento not in encontrados:
                 encontrados.append(elemento)
         return encontrados[:MAXIMO_POR_FILA]
+
+
+_indices: dict[tuple[Any, ...], tuple[Any, _Indice]] = {}
+
+
+async def _indice(
+    contexto: ConexionPropia, datos: dict[str, Any], tipo: str, control: Control
+) -> _Indice:
+    origen = datos["origen"][tipo]
+    bloqueadas = frozenset() if control.desbloqueado else frozenset(datos["bloqueadas"][tipo])
+    clave = (contexto.conexion.id, tipo, bloqueadas)
+    guardado = _indices.get(clave)
+    if guardado is not None and guardado[0] is origen:
+        return guardado[1]
+    indice = await asyncio.to_thread(_Indice, datos[CAMPOS[tipo]])
+    _indices.pop(clave, None)
+    while len(_indices) >= MAXIMO_INDICES:
+        _indices.pop(next(iter(_indices)))
+    _indices[clave] = (origen, indice)
+    return indice
 
 
 async def _vistos(
@@ -192,7 +214,7 @@ async def filas_de_inicio(
     if perfil.es_infantil:
         return []
     datos = await _catalogo(contexto, cliente, sesion_bd, control)
-    indices = {"pelicula": _Indice(datos["peliculas"]), "serie": _Indice(datos["series"])}
+    indices = {tipo: await _indice(contexto, datos, tipo, control) for tipo in TIPOS}
     conexion_id = contexto.conexion.id
     vistos = await _vistos(sesion_bd, perfil.id, conexion_id)
     ids_vistos = {

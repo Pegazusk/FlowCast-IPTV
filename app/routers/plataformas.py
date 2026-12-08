@@ -58,6 +58,7 @@ async def _catalogo(
         "series": _visibles(_sin_duplicados(series), b_series, control),
         "disponibles": disponibles,
         "bloqueadas": {"pelicula": b_peliculas, "serie": b_series},
+        "origen": {"pelicula": peliculas, "serie": series},
     }
 
 
