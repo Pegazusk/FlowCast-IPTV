@@ -7,7 +7,9 @@ from pydantic import BaseModel, ConfigDict, Field
 PIN = Field(default=None, pattern=r"^\d{4}$", description="PIN parental de 4 dígitos")
 
 
-PantallaInicial = Literal["inicio", "en-vivo", "peliculas", "series", "mi-lista", "seguir"]
+PantallaInicial = Literal[
+    "inicio", "en-vivo", "deportes", "peliculas", "series", "mi-lista", "seguir"
+]
 
 
 class Preferencias(BaseModel):
