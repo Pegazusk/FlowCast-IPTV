@@ -120,6 +120,7 @@ aplicacion.include_router(visualizaciones.router)
 PAGINA_ADMINISTRACION = Path(__file__).resolve().parent / "static" / "admin.html"
 PAGINA_TRAILER = Path(__file__).resolve().parent / "static" / "trailer.html"
 ARCHIVOS_DE_TELE = Path(__file__).resolve().parent / "static" / "tv"
+ICONOS_DEL_SITIO = Path(__file__).resolve().parent / "static"
 
 
 class ArchivosDeTele(StaticFiles):
@@ -138,6 +139,29 @@ aplicacion.mount("/tv", ArchivosDeTele(directory=ARCHIVOS_DE_TELE, check_dir=Fal
 @aplicacion.get("/admin", include_in_schema=False)
 async def pagina_administracion() -> FileResponse:
     return FileResponse(PAGINA_ADMINISTRACION, headers={"Cache-Control": "no-store"})
+
+
+def _icono_del_sitio(nombre: str, tipo: str) -> FileResponse:
+    return FileResponse(
+        ICONOS_DEL_SITIO / nombre,
+        media_type=tipo,
+        headers={"Cache-Control": "public, max-age=604800"},
+    )
+
+
+@aplicacion.get("/favicon.ico", include_in_schema=False)
+async def icono_del_sitio() -> FileResponse:
+    return _icono_del_sitio("favicon.ico", "image/x-icon")
+
+
+@aplicacion.get("/favicon.svg", include_in_schema=False)
+async def icono_vectorial() -> FileResponse:
+    return _icono_del_sitio("favicon.svg", "image/svg+xml")
+
+
+@aplicacion.get("/apple-touch-icon.png", include_in_schema=False)
+async def icono_tactil() -> FileResponse:
+    return _icono_del_sitio("apple-touch-icon.png", "image/png")
 
 
 @aplicacion.get("/trailer", include_in_schema=False)
