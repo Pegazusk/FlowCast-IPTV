@@ -594,6 +594,23 @@
                 <p id="actividad-error" class="error"></p>
                 <div id="actividad-tarjetas" class="resumen-tarjetas"></div>
                 <div class="resumen-bloque" style="margin-bottom: 16px">
+                    <h3>Versión de la app en cada dispositivo</h3>
+                    <p id="versiones-resumen" class="secundario" style="margin: -4px 0 12px"></p>
+                    <div class="tabla-contenedor">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Dispositivo</th>
+                                    <th>Usuario</th>
+                                    <th>Versión</th>
+                                    <th>Última conexión</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tabla-versiones"></tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="resumen-bloque" style="margin-bottom: 16px">
                     <h3>Por dispositivo</h3>
                     <div class="tabla-contenedor">
                         <table>
@@ -1802,6 +1819,51 @@
             }
         }
 
+        function pintarVersiones(aparatos) {
+            const cuerpo = $("tabla-versiones");
+            cuerpo.textContent = "";
+            const porVersion = {};
+            let sinDato = 0;
+            aparatos.forEach((aparato) => {
+                const principal = aparato.tipo === "Televisión" ? aparato.version_principal : null;
+                if (principal) {
+                    porVersion[principal] = (porVersion[principal] || 0) + 1;
+                } else if (!aparato.version_app) {
+                    sinDato += 1;
+                }
+                const fila = document.createElement("tr");
+                celda(
+                    fila,
+                    aparato.nombre_dispositivo || aparato.fabricante || aparato.sistema || "Dispositivo sin identificar",
+                    [aparato.fabricante, aparato.modelo, aparato.sistema].filter(Boolean).join(" · ")
+                );
+                celda(fila, aparato.usuario || "");
+                if (principal) {
+                    const version = celda(fila, "", aparato.version_app);
+                    const etiqueta = document.createElement("span");
+                    etiqueta.className = principal >= 2 ? "etiqueta verde" : "etiqueta";
+                    etiqueta.textContent = `Versión ${principal}`;
+                    version.insertBefore(etiqueta, version.firstChild);
+                } else {
+                    celda(fila, aparato.version_app || "Sin dato", aparato.version_app ? "" : "La app no informó su versión");
+                }
+                celda(fila, haceCuanto(aparato.ultimo_uso_en), fechaYHora(aparato.ultimo_uso_en));
+                cuerpo.appendChild(fila);
+            });
+            if (!aparatos.length) {
+                tablaVacia(cuerpo, 4);
+            }
+            const partes = Object.keys(porVersion)
+                .sort((a, b) => b - a)
+                .map((version) => `${porVersion[version]} en la versión ${version}`);
+            if (sinDato) {
+                partes.push(`${sinDato} sin dato`);
+            }
+            $("versiones-resumen").textContent = aparatos.length
+                ? `Televisores y apps con sesión abierta que se conectaron en el periodo: ${partes.join(" · ")}`
+                : "";
+        }
+
         function pintarRegistro(registros, anadir) {
             const cuerpo = $("tabla-actividad");
             if (!anadir) {
@@ -1847,7 +1909,13 @@
 
         async function cargarActividad() {
             try {
-                pintarAparatos(await api(`/admin/api/visualizaciones/aparatos?dias=${$("actividad-dias").value}`));
+                const dias = $("actividad-dias").value;
+                const [aparatos, versiones] = await Promise.all([
+                    api(`/admin/api/visualizaciones/aparatos?dias=${dias}`),
+                    api(`/admin/api/aparatos?dias=${dias}`)
+                ]);
+                pintarAparatos(aparatos);
+                pintarVersiones(versiones);
                 $("actividad-error").textContent = "";
             } catch (error) {
                 $("actividad-error").textContent = error.message;

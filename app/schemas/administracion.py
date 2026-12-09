@@ -102,6 +102,20 @@ class RespuestaSesionDispositivo(BaseModel):
     expira_en: datetime
 
 
+class RespuestaAparato(BaseModel):
+    aparato_id: uuid.UUID
+    usuario_id: uuid.UUID
+    usuario: str | None
+    nombre_dispositivo: str | None
+    tipo: str | None
+    sistema: str | None
+    fabricante: str | None
+    modelo: str | None
+    version_app: str | None
+    version_principal: int | None
+    ultimo_uso_en: datetime
+
+
 class SolicitudCuentaProveedor(BaseModel):
     etiqueta: str = Field(min_length=1, max_length=120)
     url_base: str = Field(min_length=3, max_length=500)

@@ -1,10 +1,13 @@
+import re
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from typing import Annotated, Any
 from urllib.parse import urlsplit
 
 import httpx2 as httpx
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import delete, func, select, update
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,6 +17,7 @@ from app.deps import AdministradorActual, SesionBD
 from app.models import ConexionXtream, CuentaProveedor, Perfil, SesionAutenticacion, Usuario
 from app.routers.conexiones import ClienteHTTP
 from app.schemas.administracion import (
+    RespuestaAparato,
     RespuestaCuentaProveedor,
     RespuestaProveedor,
     RespuestaSesionDispositivo,
@@ -382,6 +386,64 @@ async def cerrar_una_sesion(
             status.HTTP_404_NOT_FOUND, detail="Esa sesión no existe o ya estaba cerrada"
         )
     return RespuestaSesionesCerradas(cerradas=resultado.rowcount)
+
+
+DiasDeAparatos = Annotated[int, Query(ge=1, le=365)]
+SESIONES_QUE_NO_SON_APARATOS = ("Administración web",)
+
+
+def version_principal(version: str | None) -> int | None:
+    coincidencia = re.match(r"\s*v?(\d+)\.", version or "")
+    return int(coincidencia.group(1)) if coincidencia else None
+
+
+def _dato_del_aparato(dispositivo: dict[str, Any], clave: str) -> str | None:
+    valor = dispositivo.get(clave)
+    return None if valor in (None, "") else str(valor)[:120]
+
+
+@router.get("/aparatos", response_model=list[RespuestaAparato])
+async def aparatos_conectados(
+    _administrador: AdministradorActual, sesion_bd: SesionBD, dias: DiasDeAparatos = 30
+) -> list[RespuestaAparato]:
+    ahora = datetime.now(UTC)
+    consulta = (
+        select(SesionAutenticacion, func.coalesce(Usuario.nombre_usuario, Usuario.nombre))
+        .join(Usuario, Usuario.id == SesionAutenticacion.usuario_id)
+        .where(
+            SesionAutenticacion.revocado_en.is_(None),
+            SesionAutenticacion.expira_en > ahora,
+            SesionAutenticacion.ultimo_uso_en >= ahora - timedelta(days=dias),
+            func.coalesce(SesionAutenticacion.dispositivo["tipo"].astext, "") != "Navegador",
+            func.coalesce(SesionAutenticacion.nombre_dispositivo, "").not_in(
+                SESIONES_QUE_NO_SON_APARATOS
+            ),
+        )
+        .ext(distinct_on(SesionAutenticacion.aparato_id))
+        .order_by(SesionAutenticacion.aparato_id, SesionAutenticacion.ultimo_uso_en.desc())
+    )
+    aparatos = []
+    for sesion, usuario in (await sesion_bd.execute(consulta)).all():
+        datos = sesion.dispositivo or {}
+        if not datos and not sesion.nombre_dispositivo:
+            continue
+        version = _dato_del_aparato(datos, "version_app")
+        aparatos.append(
+            RespuestaAparato(
+                aparato_id=sesion.aparato_id,
+                usuario_id=sesion.usuario_id,
+                usuario=usuario,
+                nombre_dispositivo=sesion.nombre_dispositivo,
+                tipo=_dato_del_aparato(datos, "tipo"),
+                sistema=_dato_del_aparato(datos, "sistema"),
+                fabricante=_dato_del_aparato(datos, "fabricante"),
+                modelo=_dato_del_aparato(datos, "modelo"),
+                version_app=version,
+                version_principal=version_principal(version),
+                ultimo_uso_en=sesion.ultimo_uso_en,
+            )
+        )
+    return sorted(aparatos, key=lambda aparato: aparato.ultimo_uso_en, reverse=True)
 
 
 async def _describir_cuentas(
