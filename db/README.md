@@ -27,6 +27,20 @@ pon la misma contraseña en `URL_BASE_DATOS` dentro de `.env`.
 psql -h localhost -d postgres -c "DROP DATABASE IF EXISTS flowcast" -c "DROP ROLE IF EXISTS flowcast"
 ```
 
+## Base de pruebas
+
+Las pruebas (`pytest`) nunca corren contra la base ordinaria: usan otra base,
+señalada por `URL_BASE_DATOS_PRUEBAS` en `.env`, cuyo nombre debe contener
+«prueba». Sin esa variable, `pytest` se detiene antes de empezar.
+
+```bash
+psql -h localhost -d postgres -c "CREATE DATABASE flowcast_pruebas OWNER flowcast ENCODING 'UTF8' TEMPLATE template0"
+python tools/recrear_base_pruebas.py
+```
+
+El primer comando se corre una sola vez. El segundo vacía la base de pruebas y
+le aplica `db/01_esquema.sql`; repítelo cada vez que cambie el esquema.
+
 ## Respaldos
 
 ```bash
