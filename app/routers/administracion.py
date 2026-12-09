@@ -113,17 +113,13 @@ def _servidor(url_base: str) -> str:
     return urlsplit(url_base).hostname or url_base
 
 
-def _direccion(url_base: str) -> str:
-    return url_base.strip().rstrip("/").lower()
-
-
 def _del_mismo_servidor(
     conexiones: list[ConexionXtream], cuenta: CuentaProveedor
 ) -> ConexionXtream | None:
-    direccion = _direccion(cuenta.url_base)
+    servidor = cifrado.calcular_huella_servidor(cuenta.url_base)
     for conexion in conexiones:
         try:
-            if _direccion(conexion.url_base) == direccion:
+            if cifrado.calcular_huella_servidor(conexion.url_base) == servidor:
                 return conexion
         except ValueError:
             continue

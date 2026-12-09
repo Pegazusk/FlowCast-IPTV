@@ -1,4 +1,3 @@
-import hashlib
 import uuid
 from datetime import UTC, datetime
 
@@ -6,6 +5,7 @@ from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import cifrado
 from app.deps import SesionBD, UsuarioActual
 from app.models import ConexionXtream, Perfil, Resena, Usuario
 from app.routers.perfiles import PerfilPropio
@@ -23,8 +23,7 @@ async def _huella_servidor(
     conexion = (await sesion_bd.execute(consulta)).scalar_one_or_none()
     if conexion is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Conexión no encontrada")
-    url_normalizada = conexion.url_base.strip().rstrip("/").lower()
-    return hashlib.sha256(url_normalizada.encode()).hexdigest()
+    return cifrado.calcular_huella_servidor(conexion.url_base)
 
 
 def _respuesta(resena: Resena, perfil_autor: Perfil, perfil_lector: Perfil) -> RespuestaResena:

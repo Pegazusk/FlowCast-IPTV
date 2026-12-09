@@ -20,3 +20,7 @@ def descifrar(datos: bytes) -> str:
 
 def calcular_huella(url_base: str, nombre_usuario: str) -> str:
     return hashlib.sha256(f"{url_base}\n{nombre_usuario}".encode()).hexdigest()
+
+
+def calcular_huella_servidor(url_base: str) -> str:
+    return hashlib.sha256(url_base.strip().rstrip("/").lower().encode()).hexdigest()
