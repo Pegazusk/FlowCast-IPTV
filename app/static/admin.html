@@ -847,7 +847,18 @@
             return detalle || `Error ${codigo}`;
         }
 
-        async function refrescar() {
+        let refrescoEnCurso = null;
+
+        function refrescar() {
+            if (!refrescoEnCurso) {
+                refrescoEnCurso = pedirRefresco().finally(() => {
+                    refrescoEnCurso = null;
+                });
+            }
+            return refrescoEnCurso;
+        }
+
+        async function pedirRefresco() {
             if (!sesion) {
                 return false;
             }
@@ -1193,6 +1204,25 @@
             return datos;
         }
 
+        function servidorElegido(datos) {
+            if (datos.cuenta_id) {
+                const cuenta = cuentas.find((candidata) => candidata.id === datos.cuenta_id);
+                return cuenta ? cuenta.servidor : "";
+            }
+            const direccion = (datos.url_base || "").trim();
+            try {
+                return new URL(/^[a-z]+:\/\//i.test(direccion) ? direccion : `http://${direccion}`).hostname;
+            } catch (error) {
+                return "";
+            }
+        }
+
+        function cambiaDeServidor(usuario, datos) {
+            const actuales = (usuario.proveedores || []).map((proveedor) => proveedor.servidor);
+            const elegido = servidorElegido(datos);
+            return actuales.length > 0 && !!elegido && !actuales.includes(elegido);
+        }
+
         function mensaje(id, texto, exito) {
             const elemento = $(id);
             elemento.textContent = texto || "";
@@ -1504,7 +1534,11 @@
             evento.preventDefault();
             await conBoton(evento.submitter, async () => {
                 try {
-                    editando = await api(`/admin/api/usuarios/${editando.id}/proveedor`, "PUT", leerProveedor($("bloque-proveedor")));
+                    const proveedorElegido = leerProveedor($("bloque-proveedor"));
+                    if (cambiaDeServidor(editando, proveedorElegido) && !confirm(`${editando.nombre} pasará a otro servidor (${servidorElegido(proveedorElegido)}).\n\nSe borrarán su Mi Lista, Seguir viendo, historial y los bloqueos de categorías, porque pertenecen al catálogo anterior. No se puede deshacer.`)) {
+                        return;
+                    }
+                    editando = await api(`/admin/api/usuarios/${editando.id}/proveedor`, "PUT", proveedorElegido);
                     await cargarCuentas();
                     actualizarEnLista(editando);
                     abrirDialogo(editando);

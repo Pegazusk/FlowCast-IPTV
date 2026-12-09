@@ -113,6 +113,23 @@ def _servidor(url_base: str) -> str:
     return urlsplit(url_base).hostname or url_base
 
 
+def _direccion(url_base: str) -> str:
+    return url_base.strip().rstrip("/").lower()
+
+
+def _del_mismo_servidor(
+    conexiones: list[ConexionXtream], cuenta: CuentaProveedor
+) -> ConexionXtream | None:
+    direccion = _direccion(cuenta.url_base)
+    for conexion in conexiones:
+        try:
+            if _direccion(conexion.url_base) == direccion:
+                return conexion
+        except ValueError:
+            continue
+    return None
+
+
 async def _validar(cuenta: CuentaProveedor, cliente: httpx.AsyncClient) -> xtream.InfoCuentaXtream:
     try:
         return await xtream.validar_credenciales(
@@ -207,10 +224,17 @@ async def _asignar_proveedor(
             conexion.cuenta_proveedor_id = cuenta.id
             await _propagar(sesion_bd, cuenta, info)
             return
-    for conexion in conexiones:
-        cache.invalidar(f"conexion:{conexion.id}:")
-    await sesion_bd.execute(delete(ConexionXtream).where(ConexionXtream.usuario_id == usuario.id))
+    conservada = _del_mismo_servidor(conexiones, cuenta)
+    sobrantes = [conexion.id for conexion in conexiones if conexion is not conservada]
+    for conexion_id in sobrantes:
+        cache.invalidar(f"conexion:{conexion_id}:")
+    if sobrantes:
+        await sesion_bd.execute(delete(ConexionXtream).where(ConexionXtream.id.in_(sobrantes)))
     await _propagar(sesion_bd, cuenta, info)
+    if conservada is not None:
+        _copiar_cuenta(conservada, cuenta)
+        conservada.actualizar_desde_info(info)
+        return
     conexion = ConexionXtream.nueva(
         usuario_id=usuario.id,
         etiqueta=cuenta.etiqueta,
