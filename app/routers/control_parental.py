@@ -33,13 +33,24 @@ def _estado(usuario: Usuario) -> EstadoControlParental:
     return EstadoControlParental(tiene_pin=usuario.hash_pin_parental is not None)
 
 
+def _exigir_sin_castigo(usuario: Usuario) -> None:
+    castigo = control_parental.segundos_de_castigo(usuario.id)
+    if castigo:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Demasiados intentos. Espera {castigo} segundos",
+        )
+
+
 def _autorizar_cambio(usuario: Usuario, pin_actual: str | None, contrasena: str | None) -> None:
     if usuario.hash_pin_parental is None:
         return
+    _exigir_sin_castigo(usuario)
     if pin_actual and security.verificar_contrasena(pin_actual, usuario.hash_pin_parental):
         return
     if contrasena and security.verificar_contrasena(contrasena, usuario.hash_contrasena):
         return
+    control_parental.registrar_intento(usuario.id, exito=False)
     raise HTTPException(
         status.HTTP_403_FORBIDDEN,
         detail="Para cambiar el PIN escribe el PIN actual o la contraseña de la cuenta",
@@ -80,12 +91,7 @@ async def verificar_pin(
 ) -> RespuestaVerificarPin:
     if usuario.hash_pin_parental is None:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="La cuenta no tiene PIN parental")
-    castigo = control_parental.segundos_de_castigo(usuario.id)
-    if castigo:
-        raise HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=f"Demasiados intentos. Espera {castigo} segundos",
-        )
+    _exigir_sin_castigo(usuario)
     valido = security.verificar_contrasena(datos.pin, usuario.hash_pin_parental)
     control_parental.registrar_intento(usuario.id, exito=valido)
     if not valido:
