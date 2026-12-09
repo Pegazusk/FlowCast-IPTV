@@ -8,12 +8,12 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 
 from app import cifrado
 from app.db import FabricaSesiones
-from app.deps import SesionBD, UsuarioActual
+from app.deps import DesbloqueoParental, SesionBD, UsuarioActual
 from app.models import CategoriaBloqueada, ConexionXtream, CreditosSerie, IntroSerie, Usuario
 from app.routers.conexiones import (
     ClienteHTTP,
@@ -83,9 +83,6 @@ async def cargar_bloqueos(
     return {(f.tipo_contenido, f.categoria_id): f.bloqueada for f in filas}
 
 
-Desbloqueo = Annotated[str | None, Header(alias="X-Desbloqueo-Parental")]
-
-
 @dataclass
 class ControlParental:
     usuario: Usuario
@@ -116,13 +113,9 @@ async def obtener_control(
     conexion_id: uuid.UUID,
     usuario: UsuarioActual,
     sesion_bd: SesionBD,
-    desbloqueo: Desbloqueo = None,
+    desbloqueado: DesbloqueoParental,
 ) -> ControlParental:
     bloqueos = await cargar_bloqueos(sesion_bd, usuario.id, conexion_id)
-    desbloqueado = (
-        usuario.hash_pin_parental is not None
-        and control_parental.token_desbloqueo_valido(desbloqueo, usuario.id)
-    )
     return ControlParental(usuario, bloqueos, desbloqueado)
 
 

@@ -5,7 +5,13 @@ from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import select
 
 from app import security
-from app.deps import SesionBD, UsuarioActual
+from app.deps import (
+    DesbloqueoParental,
+    SesionBD,
+    UsuarioActual,
+    exigir_desbloqueo_parental,
+    exigir_sin_castigo,
+)
 from app.models import CategoriaBloqueada, Usuario
 from app.routers.catalogo import (
     SEGUNDOS_LISTAS,
@@ -28,24 +34,17 @@ from app.services import control_parental, xtream
 
 router = APIRouter(prefix="/control-parental", tags=["control-parental"])
 
+MENSAJE_PIN_REQUERIDO = "Para cambiar los bloqueos escribe primero el PIN parental"
+
 
 def _estado(usuario: Usuario) -> EstadoControlParental:
     return EstadoControlParental(tiene_pin=usuario.hash_pin_parental is not None)
 
 
-def _exigir_sin_castigo(usuario: Usuario) -> None:
-    castigo = control_parental.segundos_de_castigo(usuario.id)
-    if castigo:
-        raise HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=f"Demasiados intentos. Espera {castigo} segundos",
-        )
-
-
 def _autorizar_cambio(usuario: Usuario, pin_actual: str | None, contrasena: str | None) -> None:
     if usuario.hash_pin_parental is None:
         return
-    _exigir_sin_castigo(usuario)
+    exigir_sin_castigo(usuario.id)
     if pin_actual and security.verificar_contrasena(pin_actual, usuario.hash_pin_parental):
         return
     if contrasena and security.verificar_contrasena(contrasena, usuario.hash_contrasena):
@@ -91,7 +90,7 @@ async def verificar_pin(
 ) -> RespuestaVerificarPin:
     if usuario.hash_pin_parental is None:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="La cuenta no tiene PIN parental")
-    _exigir_sin_castigo(usuario)
+    exigir_sin_castigo(usuario.id)
     valido = security.verificar_contrasena(datos.pin, usuario.hash_pin_parental)
     control_parental.registrar_intento(usuario.id, exito=valido)
     if not valido:
@@ -137,8 +136,12 @@ async def listar_categorias(
 
 @router.put("/categorias", response_model=RespuestaBloqueoCategoria)
 async def bloquear_categoria(
-    datos: SolicitudBloqueoCategoria, usuario: UsuarioActual, sesion_bd: SesionBD
+    datos: SolicitudBloqueoCategoria,
+    usuario: UsuarioActual,
+    sesion_bd: SesionBD,
+    desbloqueado: DesbloqueoParental,
 ) -> RespuestaBloqueoCategoria:
+    exigir_desbloqueo_parental(usuario, desbloqueado, MENSAJE_PIN_REQUERIDO)
     await obtener_conexion_propia(datos.conexion_id, usuario, sesion_bd)
     clave = (usuario.id, datos.conexion_id, datos.tipo_contenido, datos.categoria_id)
     fila = await sesion_bd.get(CategoriaBloqueada, clave)

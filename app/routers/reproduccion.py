@@ -10,6 +10,7 @@ from app.routers.catalogo import (
     _categorias_bloqueadas,
     _consultar,
     _esta_bloqueado,
+    _lista_completa,
 )
 from app.routers.conexiones import ClienteHTTP
 from app.schemas.reproduccion import RespuestaReproduccion
@@ -27,6 +28,11 @@ async def _ficha_o_none(clave: str, llamada, tolerar_ausencia: bool):
         if tolerar_ausencia and error.status_code == status.HTTP_404_NOT_FOUND:
             return None
         raise
+
+
+async def _de_la_lista(contexto, cliente, tipo: str, contenido_id: str):
+    elementos = await _lista_completa(contexto, cliente, tipo)
+    return next((e for e in elementos if e.id == contenido_id), None)
 
 
 def _o_422(construir):
@@ -98,8 +104,12 @@ async def reproducir_pelicula(
         tolerar_ausencia=extension is not None,
     )
     if ficha is not None:
+        pelicula = ficha.pelicula
+    else:
+        pelicula = await _de_la_lista(contexto, cliente, "pelicula", pelicula_id)
+    if pelicula is not None:
         bloqueadas = await _categorias_bloqueadas(contexto, cliente, control.bloqueos, "pelicula")
-        control.exigir(_esta_bloqueado(ficha.pelicula, bloqueadas))
+        control.exigir(_esta_bloqueado(pelicula, bloqueadas))
     if extension is None:
         extension = ficha.pelicula.extension or EXTENSION_POR_DEFECTO
     if detectar:
@@ -124,28 +134,27 @@ async def reproducir_episodio(
     ] = None,
     detectar: Detectar = False,
 ) -> RespuestaReproduccion:
-    ficha = await _ficha_o_none(
+    ficha = await _consultar(
         contexto.clave("serie", serie_id),
+        SEGUNDOS_FICHAS,
         lambda: xtream.obtener_ficha_serie(contexto.credenciales, serie_id, cliente=cliente),
-        tolerar_ausencia=extension is not None,
     )
-    if ficha is not None:
-        bloqueadas = await _categorias_bloqueadas(contexto, cliente, control.bloqueos, "serie")
-        control.exigir(_esta_bloqueado(ficha.serie, bloqueadas))
-    if extension is None:
-        episodio = next(
-            (
-                e
-                for temporada in ficha.temporadas
-                for e in temporada.episodios
-                if episodio_id in (e.id, *e.alternos)
-            ),
-            None,
+    bloqueadas = await _categorias_bloqueadas(contexto, cliente, control.bloqueos, "serie")
+    control.exigir(_esta_bloqueado(ficha.serie, bloqueadas))
+    episodio = next(
+        (
+            e
+            for temporada in ficha.temporadas
+            for e in temporada.episodios
+            if episodio_id in (e.id, *e.alternos)
+        ),
+        None,
+    )
+    if episodio is None:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, detail="Ese episodio no pertenece a la serie"
         )
-        if episodio is None:
-            raise HTTPException(
-                status.HTTP_404_NOT_FOUND, detail="Ese episodio no pertenece a la serie"
-            )
+    if extension is None:
         extension = episodio.extension_de(episodio_id) or EXTENSION_POR_DEFECTO
     if detectar:
         extension = await _extension_real(

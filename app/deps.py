@@ -2,13 +2,14 @@ import uuid
 from typing import Annotated
 
 import jwt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, Header, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import security
 from app.db import obtener_sesion_bd
 from app.models import Usuario
+from app.services import control_parental
 
 SesionBD = Annotated[AsyncSession, Depends(obtener_sesion_bd)]
 
@@ -65,3 +66,33 @@ async def obtener_administrador(usuario: UsuarioActual) -> Usuario:
 
 
 AdministradorActual = Annotated[Usuario, Depends(obtener_administrador)]
+
+Desbloqueo = Annotated[str | None, Header(alias="X-Desbloqueo-Parental")]
+
+
+async def obtener_desbloqueo_parental(
+    usuario: UsuarioActual, desbloqueo: Desbloqueo = None
+) -> bool:
+    return usuario.hash_pin_parental is not None and control_parental.token_desbloqueo_valido(
+        desbloqueo, usuario.id
+    )
+
+
+DesbloqueoParental = Annotated[bool, Depends(obtener_desbloqueo_parental)]
+
+
+def exigir_desbloqueo_parental(usuario: Usuario, desbloqueado: bool, mensaje: str) -> None:
+    if usuario.hash_pin_parental is None or desbloqueado:
+        return
+    raise HTTPException(
+        status.HTTP_423_LOCKED, detail={"codigo": "pin_requerido", "mensaje": mensaje}
+    )
+
+
+def exigir_sin_castigo(clave: uuid.UUID) -> None:
+    castigo = control_parental.segundos_de_castigo(clave)
+    if castigo:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Demasiados intentos. Espera {castigo} segundos",
+        )

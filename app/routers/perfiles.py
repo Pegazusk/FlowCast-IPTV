@@ -8,7 +8,13 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app import security
-from app.deps import SesionBD, UsuarioActual
+from app.deps import (
+    DesbloqueoParental,
+    SesionBD,
+    UsuarioActual,
+    exigir_desbloqueo_parental,
+    exigir_sin_castigo,
+)
 from app.models import Perfil
 from app.schemas.perfiles import (
     Preferencias,
@@ -17,10 +23,19 @@ from app.schemas.perfiles import (
     SolicitudCrearPerfil,
     SolicitudVerificarPin,
 )
+from app.services import control_parental
 
 router = APIRouter(prefix="/perfiles", tags=["perfiles"])
 
 NOMBRE_PERFIL_INICIAL = "Principal"
+MENSAJE_PIN_REQUERIDO = (
+    "Requiere el PIN parental: abre un contenido con candado, escribe el PIN "
+    "y vuelve con «Cambiar de perfil»"
+)
+MENSAJE_PIN_DE_PERFIL = (
+    "Para cambiar o quitar el PIN de este perfil escribe su PIN actual "
+    "o desbloquea con el PIN parental de la cuenta"
+)
 
 
 async def obtener_perfil_propio(
@@ -71,8 +86,12 @@ async def listar_perfiles(usuario: UsuarioActual, sesion_bd: SesionBD) -> list[R
 
 @router.post("", response_model=RespuestaPerfil, status_code=status.HTTP_201_CREATED)
 async def crear_perfil(
-    datos: SolicitudCrearPerfil, usuario: UsuarioActual, sesion_bd: SesionBD
+    datos: SolicitudCrearPerfil,
+    usuario: UsuarioActual,
+    sesion_bd: SesionBD,
+    desbloqueado: DesbloqueoParental,
 ) -> RespuestaPerfil:
+    exigir_desbloqueo_parental(usuario, desbloqueado, MENSAJE_PIN_REQUERIDO)
     perfil = Perfil(
         usuario_id=usuario.id,
         nombre=datos.nombre,
@@ -97,11 +116,30 @@ async def ver_perfil(perfil: PerfilPropio) -> RespuestaPerfil:
     return _respuesta(perfil)
 
 
+def _autorizar_cambio_de_pin(perfil: Perfil, pin_actual: str | None, desbloqueado: bool) -> None:
+    if perfil.hash_pin_parental is None or desbloqueado:
+        return
+    exigir_sin_castigo(perfil.id)
+    valido = pin_actual is not None and security.verificar_contrasena(
+        pin_actual, perfil.hash_pin_parental
+    )
+    control_parental.registrar_intento(perfil.id, exito=valido)
+    if not valido:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail=MENSAJE_PIN_DE_PERFIL)
+
+
 @router.patch("/{perfil_id}", response_model=RespuestaPerfil)
 async def actualizar_perfil(
-    datos: SolicitudActualizarPerfil, perfil: PerfilPropio, sesion_bd: SesionBD
+    datos: SolicitudActualizarPerfil,
+    perfil: PerfilPropio,
+    usuario: UsuarioActual,
+    sesion_bd: SesionBD,
+    desbloqueado: DesbloqueoParental,
 ) -> RespuestaPerfil:
-
+    if perfil.es_infantil and datos.es_infantil is False:
+        exigir_desbloqueo_parental(usuario, desbloqueado, MENSAJE_PIN_REQUERIDO)
+    if datos.quitar_pin or datos.pin is not None:
+        _autorizar_cambio_de_pin(perfil, datos.pin_actual, desbloqueado)
     if datos.nombre is not None:
         perfil.nombre = datos.nombre
     if datos.avatar is not None:
@@ -124,7 +162,13 @@ async def actualizar_perfil(
 
 
 @router.delete("/{perfil_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def borrar_perfil(perfil: PerfilPropio, usuario: UsuarioActual, sesion_bd: SesionBD) -> None:
+async def borrar_perfil(
+    perfil: PerfilPropio,
+    usuario: UsuarioActual,
+    sesion_bd: SesionBD,
+    desbloqueado: DesbloqueoParental,
+) -> None:
+    exigir_desbloqueo_parental(usuario, desbloqueado, MENSAJE_PIN_REQUERIDO)
     total = (
         await sesion_bd.execute(
             select(func.count()).select_from(Perfil).where(Perfil.usuario_id == usuario.id)
@@ -140,7 +184,10 @@ async def borrar_perfil(perfil: PerfilPropio, usuario: UsuarioActual, sesion_bd:
 async def verificar_pin(datos: SolicitudVerificarPin, perfil: PerfilPropio) -> dict[str, bool]:
     if perfil.hash_pin_parental is None:
         return {"valido": True}
-    return {"valido": security.verificar_contrasena(datos.pin, perfil.hash_pin_parental)}
+    exigir_sin_castigo(perfil.id)
+    valido = security.verificar_contrasena(datos.pin, perfil.hash_pin_parental)
+    control_parental.registrar_intento(perfil.id, exito=valido)
+    return {"valido": valido}
 
 
 TAMANO_MAXIMO_IMAGEN = 2 * 1024 * 1024

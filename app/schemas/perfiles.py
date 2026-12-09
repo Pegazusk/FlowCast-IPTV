@@ -30,6 +30,7 @@ class SolicitudActualizarPerfil(BaseModel):
     es_infantil: bool | None = None
     pin: str | None = PIN
     quitar_pin: bool = False
+    pin_actual: str | None = PIN
     preferencias: Preferencias | None = None
 
 

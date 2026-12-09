@@ -57,20 +57,20 @@ def token_desbloqueo_valido(token: str | None, usuario_id: uuid.UUID) -> bool:
     return contenido.get("type") == "desbloqueo" and contenido.get("sub") == str(usuario_id)
 
 
-def segundos_de_castigo(usuario_id: uuid.UUID) -> int:
+def segundos_de_castigo(clave: uuid.UUID) -> int:
     ahora = time.monotonic()
-    recientes = [t for t in _intentos_fallidos.get(usuario_id, []) if ahora - t < SEGUNDOS_CASTIGO]
-    _intentos_fallidos[usuario_id] = recientes
+    recientes = [t for t in _intentos_fallidos.get(clave, []) if ahora - t < SEGUNDOS_CASTIGO]
+    _intentos_fallidos[clave] = recientes
     if len(recientes) < MAXIMO_INTENTOS:
         return 0
     return int(SEGUNDOS_CASTIGO - (ahora - recientes[0])) + 1
 
 
-def registrar_intento(usuario_id: uuid.UUID, exito: bool) -> None:
+def registrar_intento(clave: uuid.UUID, exito: bool) -> None:
     if exito:
-        _intentos_fallidos.pop(usuario_id, None)
+        _intentos_fallidos.pop(clave, None)
     else:
-        _intentos_fallidos.setdefault(usuario_id, []).append(time.monotonic())
+        _intentos_fallidos.setdefault(clave, []).append(time.monotonic())
 
 
 def olvidar_intentos() -> None:
