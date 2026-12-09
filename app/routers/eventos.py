@@ -1,11 +1,12 @@
 import random
 from typing import Annotated
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Query, Request, status
 from sqlalchemy import delete, text
 
-from app.deps import AdministradorActual, SesionBD, UsuarioActual
+from app.deps import AdministradorActual, AparatoActual, SesionBD, UsuarioActual
 from app.models import EventoReproduccion, Perfil
+from app.routers.autenticacion import ip_de
 from app.routers.catalogo import ConexionPropia
 from app.schemas.eventos import (
     ConteoContenido,
@@ -16,6 +17,8 @@ from app.schemas.eventos import (
     ResumenReproduccion,
     SolicitudEventoReproduccion,
 )
+from app.schemas.visualizaciones import SolicitudLatido
+from app.services import visualizaciones
 
 router = APIRouter(tags=["eventos"])
 
@@ -38,13 +41,16 @@ async def registrar_evento(
     datos: SolicitudEventoReproduccion,
     contexto: ConexionPropia,
     usuario: UsuarioActual,
+    aparato: AparatoActual,
     sesion_bd: SesionBD,
+    peticion: Request,
 ) -> None:
     conexion = contexto.conexion
+    perfil_id = await _perfil_propio(sesion_bd, usuario, datos.perfil_id)
     sesion_bd.add(
         EventoReproduccion(
             usuario_id=usuario.id,
-            perfil_id=await _perfil_propio(sesion_bd, usuario, datos.perfil_id),
+            perfil_id=perfil_id,
             conexion_id=conexion.id,
             cuenta_proveedor_id=conexion.cuenta_proveedor_id,
             resultado=datos.resultado,
@@ -67,6 +73,63 @@ async def registrar_evento(
                 EventoReproduccion.creado_en < text(f"now() - interval '{DIAS_GUARDADOS} days'")
             )
         )
+    if datos.resultado == "inicio":
+        await visualizaciones.anotar(
+            sesion_bd,
+            visualizaciones.Senal(
+                usuario_id=usuario.id,
+                perfil_id=perfil_id,
+                conexion_id=conexion.id,
+                aparato_id=aparato,
+                tipo_contenido=datos.tipo_contenido,
+                contenido_id=datos.contenido_id,
+                serie_id=datos.serie_id,
+                titulo=datos.titulo,
+                detalle=datos.detalle,
+                dispositivo=datos.dispositivo,
+                modelo=datos.modelo,
+                version_app=datos.version_app,
+                ip=ip_de(peticion),
+                posicion=datos.posicion_segundos,
+                duracion=datos.duracion_segundos,
+                inicio=True,
+            ),
+        )
+    await sesion_bd.commit()
+
+
+@router.post(
+    "/conexiones/{conexion_id}/latidos-reproduccion",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def registrar_latido(
+    datos: SolicitudLatido,
+    contexto: ConexionPropia,
+    usuario: UsuarioActual,
+    aparato: AparatoActual,
+    sesion_bd: SesionBD,
+    peticion: Request,
+) -> None:
+    await visualizaciones.anotar(
+        sesion_bd,
+        visualizaciones.Senal(
+            usuario_id=usuario.id,
+            perfil_id=await _perfil_propio(sesion_bd, usuario, datos.perfil_id),
+            conexion_id=contexto.conexion.id,
+            aparato_id=aparato,
+            tipo_contenido=datos.tipo_contenido,
+            contenido_id=datos.contenido_id,
+            serie_id=datos.serie_id,
+            titulo=datos.titulo,
+            detalle=datos.detalle,
+            dispositivo=datos.dispositivo,
+            modelo=datos.modelo,
+            version_app=datos.version_app,
+            ip=ip_de(peticion),
+            posicion=datos.posicion_segundos,
+            duracion=datos.duracion_segundos,
+        ),
+    )
     await sesion_bd.commit()
 
 

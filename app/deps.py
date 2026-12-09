@@ -1,3 +1,4 @@
+import uuid
 from typing import Annotated
 
 import jwt
@@ -42,6 +43,17 @@ async def obtener_usuario_actual(
 
 
 UsuarioActual = Annotated[Usuario, Depends(obtener_usuario_actual)]
+
+
+async def obtener_aparato_actual(
+    credenciales: Annotated[HTTPAuthorizationCredentials | None, Depends(_esquema_bearer)],
+) -> uuid.UUID | None:
+    if credenciales is None:
+        return None
+    return security.aparato_del_token(credenciales.credentials)
+
+
+AparatoActual = Annotated[uuid.UUID | None, Depends(obtener_aparato_actual)]
 
 
 async def obtener_administrador(usuario: UsuarioActual) -> Usuario:

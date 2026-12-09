@@ -2,11 +2,11 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, HTTPException, Query, Request, status
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.deps import SesionBD, UsuarioActual
+from app.deps import AparatoActual, SesionBD, UsuarioActual
 from app.models import (
     ConexionXtream,
     Favorito,
@@ -15,6 +15,7 @@ from app.models import (
     ProgresoReproduccion,
     Usuario,
 )
+from app.routers.autenticacion import ip_de
 from app.routers.catalogo import quitar_bloqueados
 from app.routers.conexiones import ClienteHTTP
 from app.routers.perfiles import PerfilPropio
@@ -30,6 +31,7 @@ from app.schemas.biblioteca import (
     TipoHistorial,
     TipoProgreso,
 )
+from app.services import visualizaciones
 
 router = APIRouter(prefix="/perfiles/{perfil_id}", tags=["biblioteca"])
 
@@ -124,7 +126,12 @@ async def listar_continuar_viendo(
 
 @router.put("/progreso", response_model=RespuestaProgreso)
 async def guardar_progreso(
-    datos: SolicitudProgreso, perfil: PerfilPropio, usuario: UsuarioActual, sesion_bd: SesionBD
+    datos: SolicitudProgreso,
+    perfil: PerfilPropio,
+    usuario: UsuarioActual,
+    aparato: AparatoActual,
+    sesion_bd: SesionBD,
+    peticion: Request,
 ) -> RespuestaProgreso:
     await _exigir_conexion_propia(sesion_bd, usuario, datos.conexion_id)
     if datos.completado is not None:
@@ -148,6 +155,22 @@ async def guardar_progreso(
             setattr(progreso, campo, valor)
     progreso.completado = completado
     progreso.actualizado_en = datetime.now(UTC)
+    await visualizaciones.anotar(
+        sesion_bd,
+        visualizaciones.Senal(
+            usuario_id=usuario.id,
+            perfil_id=perfil.id,
+            conexion_id=datos.conexion_id,
+            aparato_id=aparato,
+            tipo_contenido=datos.tipo_contenido,
+            contenido_id=datos.stream_id,
+            serie_id=datos.serie_id,
+            titulo=datos.titulo,
+            ip=ip_de(peticion),
+            posicion=datos.posicion_segundos,
+            duracion=datos.duracion_segundos,
+        ),
+    )
     await sesion_bd.commit()
     await sesion_bd.refresh(progreso)
     return RespuestaProgreso.model_validate(progreso)

@@ -1,3 +1,4 @@
+import uuid
 from datetime import UTC, datetime
 from typing import Any
 
@@ -23,6 +24,8 @@ from app.services.conexion_inicial import asegurar_conexion_inicial
 
 router = APIRouter(prefix="/auth", tags=["autenticacion"])
 _HASH_SENUELO = security.generar_hash_contrasena("contrasena-senuelo-no-se-usa")
+ESPACIO_DE_APARATOS = uuid.UUID("6f0c2a4e-8d1b-5c37-9a52-f10c0a57ca57")
+IDENTIFICADORES_DE_APARATO = ("duid", "mac")
 
 
 def _credenciales_invalidas() -> HTTPException:
@@ -46,6 +49,14 @@ def ip_de(peticion: Request) -> str | None:
     return peticion.client.host[:64] if peticion.client else None
 
 
+def aparato_de(dispositivo: dict[str, Any] | None) -> uuid.UUID | None:
+    for clave in IDENTIFICADORES_DE_APARATO:
+        valor = str((dispositivo or {}).get(clave) or "").strip().lower()
+        if len(valor) >= 6 and valor.strip("0:-. "):
+            return uuid.uuid5(ESPACIO_DE_APARATOS, f"{clave}:{valor}")
+    return None
+
+
 async def _abrir_sesion(
     sesion_bd: AsyncSession,
     usuario: Usuario,
@@ -58,6 +69,10 @@ async def _abrir_sesion(
     ahora = datetime.now(UTC)
     ip = ip_de(peticion)
     agente = (peticion.headers.get("user-agent") or "")[:300] or None
+    datos_del_aparato = dispositivo or (anterior.dispositivo if anterior else {}) or {}
+    aparato_id = (
+        aparato_de(datos_del_aparato) or (anterior.aparato_id if anterior else None) or uuid.uuid4()
+    )
     sesion_bd.add(
         SesionAutenticacion(
             usuario_id=usuario.id,
@@ -69,11 +84,12 @@ async def _abrir_sesion(
             ip_inicio=anterior.ip_inicio if anterior else ip,
             ip_ultima=ip,
             agente_usuario=agente or (anterior.agente_usuario if anterior else None),
-            dispositivo=dispositivo or (anterior.dispositivo if anterior else {}) or {},
+            dispositivo=datos_del_aparato,
+            aparato_id=aparato_id,
         )
     )
     return RespuestaTokens(
-        token_acceso=security.crear_token_acceso(usuario.id),
+        token_acceso=security.crear_token_acceso(usuario.id, aparato_id),
         token_refresco=token_refresco,
         expira_en_segundos=configuracion.minutos_token_acceso * 60,
         usuario=RespuestaUsuario.model_validate(usuario),

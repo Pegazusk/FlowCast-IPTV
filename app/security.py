@@ -2,6 +2,7 @@ import hashlib
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import jwt
 from argon2 import PasswordHasher
@@ -26,7 +27,7 @@ def verificar_contrasena(contrasena: str, hash_contrasena: str) -> bool:
 ALGORITMO = "HS256"
 
 
-def crear_token_acceso(usuario_id: uuid.UUID) -> str:
+def crear_token_acceso(usuario_id: uuid.UUID, aparato_id: uuid.UUID | None = None) -> str:
     ahora = datetime.now(UTC)
     contenido = {
         "sub": str(usuario_id),
@@ -34,10 +35,12 @@ def crear_token_acceso(usuario_id: uuid.UUID) -> str:
         "exp": ahora + timedelta(minutes=configuracion.minutos_token_acceso),
         "type": "access",
     }
+    if aparato_id is not None:
+        contenido["aparato"] = str(aparato_id)
     return jwt.encode(contenido, configuracion.clave_secreta, algorithm=ALGORITMO)
 
 
-def decodificar_token_acceso(token: str) -> uuid.UUID:
+def _contenido_del_token(token: str) -> dict[str, Any]:
     contenido = jwt.decode(
         token,
         configuracion.clave_secreta,
@@ -46,10 +49,22 @@ def decodificar_token_acceso(token: str) -> uuid.UUID:
     )
     if contenido.get("type") != "access":
         raise jwt.InvalidTokenError("no es un token de acceso")
+    return contenido
+
+
+def decodificar_token_acceso(token: str) -> uuid.UUID:
+    contenido = _contenido_del_token(token)
     try:
         return uuid.UUID(contenido["sub"])
     except ValueError as error:
         raise jwt.InvalidTokenError("sub no es un uuid") from error
+
+
+def aparato_del_token(token: str) -> uuid.UUID | None:
+    try:
+        return uuid.UUID(str(_contenido_del_token(token).get("aparato")))
+    except (jwt.InvalidTokenError, ValueError):
+        return None
 
 
 def generar_token_refresco() -> str:

@@ -33,6 +33,7 @@ from app.routers import (
     resenas,
     saltos,
     subtitulos,
+    visualizaciones,
 )
 from app.routers.conexiones import cerrar_clientes, cliente_compartido
 from app.services import deportes as calendario_deportivo
@@ -114,6 +115,7 @@ aplicacion.include_router(personas.router)
 aplicacion.include_router(eventos.router)
 aplicacion.include_router(deportes.router)
 aplicacion.include_router(guia.router)
+aplicacion.include_router(visualizaciones.router)
 
 PAGINA_ADMINISTRACION = Path(__file__).resolve().parent / "static" / "admin.html"
 PAGINA_TRAILER = Path(__file__).resolve().parent / "static" / "trailer.html"

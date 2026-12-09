@@ -17,6 +17,7 @@ from app.models.sesion_autenticacion import SesionAutenticacion
 from app.models.subtitulo import SubtituloExterno
 from app.models.trailer import TrailerTmdb, VideoNoIncrustable
 from app.models.usuario import Usuario
+from app.models.visualizacion import Visualizacion
 
 __all__ = [
     "CalificacionOmdb",
@@ -40,4 +41,5 @@ __all__ = [
     "TrailerTmdb",
     "Usuario",
     "VideoNoIncrustable",
+    "Visualizacion",
 ]

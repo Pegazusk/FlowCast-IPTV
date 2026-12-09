@@ -22,6 +22,8 @@ class SolicitudEventoReproduccion(BaseModel):
     codigo_error: str | None = Field(default=None, max_length=60)
     mensaje: str | None = Field(default=None, max_length=500)
     segundos_inicio: float | None = Field(default=None, ge=0, le=600)
+    posicion_segundos: float | None = Field(default=None, ge=0)
+    duracion_segundos: float | None = Field(default=None, gt=0)
 
 
 class ConteoDispositivo(BaseModel):

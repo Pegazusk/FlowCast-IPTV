@@ -36,6 +36,7 @@ class SesionAutenticacion(Base):
     ip_ultima: Mapped[str | None]
     agente_usuario: Mapped[str | None]
     dispositivo: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'"))
+    aparato_id: Mapped[uuid.UUID] = mapped_column(server_default=text("gen_random_uuid()"))
 
     usuario: Mapped["Usuario"] = relationship(back_populates="sesiones")
 

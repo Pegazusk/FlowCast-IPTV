@@ -102,6 +102,39 @@ DDL = [
         creado_en  timestamptz NOT NULL DEFAULT now(),
         PRIMARY KEY (perfil_id, liga, equipo_id)
     )""",
+    """ALTER TABLE sesion_autenticacion
+        ADD COLUMN IF NOT EXISTS aparato_id uuid NOT NULL DEFAULT gen_random_uuid()""",
+    """CREATE INDEX IF NOT EXISTS sesion_autenticacion_aparato
+        ON sesion_autenticacion (aparato_id, creado_en)""",
+    """CREATE TABLE IF NOT EXISTS visualizacion (
+        id                 bigserial    PRIMARY KEY,
+        usuario_id         uuid         NOT NULL REFERENCES usuario(id) ON DELETE CASCADE,
+        perfil_id          uuid         REFERENCES perfil(id) ON DELETE SET NULL,
+        conexion_id        uuid         REFERENCES conexion_xtream(id) ON DELETE SET NULL,
+        aparato_id         uuid,
+        nombre_dispositivo text,
+        dispositivo        varchar(20),
+        modelo             text,
+        version_app        varchar(40),
+        ip                 text,
+        tipo_contenido     varchar(10)  NOT NULL CHECK (tipo_contenido IN ('en_vivo', 'pelicula', 'episodio')),
+        contenido_id       text         NOT NULL,
+        serie_id           text,
+        titulo             text,
+        detalle            text,
+        iniciado_en        timestamptz  NOT NULL DEFAULT now(),
+        ultima_senal_en    timestamptz  NOT NULL DEFAULT now(),
+        segundos_vistos    real,
+        posicion_inicial   real,
+        posicion_final     real,
+        duracion_segundos  real
+    )""",
+    """CREATE INDEX IF NOT EXISTS visualizacion_iniciado
+        ON visualizacion (iniciado_en)""",
+    """CREATE INDEX IF NOT EXISTS visualizacion_usuario
+        ON visualizacion (usuario_id, ultima_senal_en)""",
+    """CREATE INDEX IF NOT EXISTS visualizacion_aparato
+        ON visualizacion (aparato_id, ultima_senal_en)""",
 ]
 
 

@@ -27,9 +27,11 @@ CREATE TABLE sesion_autenticacion (
     ip_inicio           text,
     ip_ultima           text,
     agente_usuario      text,
-    dispositivo         jsonb        NOT NULL DEFAULT '{}'
+    dispositivo         jsonb        NOT NULL DEFAULT '{}',
+    aparato_id          uuid         NOT NULL DEFAULT gen_random_uuid()
 );
 CREATE INDEX sesion_autenticacion_usuario_idx ON sesion_autenticacion (usuario_id);
+CREATE INDEX sesion_autenticacion_aparato ON sesion_autenticacion (aparato_id, creado_en);
 CREATE TABLE perfil (
     id                uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
     usuario_id        uuid        NOT NULL REFERENCES usuario(id) ON DELETE CASCADE,
@@ -255,6 +257,34 @@ CREATE TABLE evento_reproduccion (
 );
 
 CREATE INDEX evento_reproduccion_creado ON evento_reproduccion (creado_en);
+
+CREATE TABLE visualizacion (
+    id                 bigserial    PRIMARY KEY,
+    usuario_id         uuid         NOT NULL REFERENCES usuario(id) ON DELETE CASCADE,
+    perfil_id          uuid         REFERENCES perfil(id) ON DELETE SET NULL,
+    conexion_id        uuid         REFERENCES conexion_xtream(id) ON DELETE SET NULL,
+    aparato_id         uuid,
+    nombre_dispositivo text,
+    dispositivo        varchar(20),
+    modelo             text,
+    version_app        varchar(40),
+    ip                 text,
+    tipo_contenido     varchar(10)  NOT NULL CHECK (tipo_contenido IN ('en_vivo', 'pelicula', 'episodio')),
+    contenido_id       text         NOT NULL,
+    serie_id           text,
+    titulo             text,
+    detalle            text,
+    iniciado_en        timestamptz  NOT NULL DEFAULT now(),
+    ultima_senal_en    timestamptz  NOT NULL DEFAULT now(),
+    segundos_vistos    real,
+    posicion_inicial   real,
+    posicion_final     real,
+    duracion_segundos  real
+);
+
+CREATE INDEX visualizacion_iniciado ON visualizacion (iniciado_en);
+CREATE INDEX visualizacion_usuario ON visualizacion (usuario_id, ultima_senal_en);
+CREATE INDEX visualizacion_aparato ON visualizacion (aparato_id, ultima_senal_en);
 
 CREATE TABLE equipo_favorito (
     perfil_id  uuid        NOT NULL REFERENCES perfil(id) ON DELETE CASCADE,
