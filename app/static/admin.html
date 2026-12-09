@@ -1220,7 +1220,7 @@
         function cambiaDeServidor(usuario, datos) {
             const actuales = (usuario.proveedores || []).map((proveedor) => proveedor.servidor);
             const elegido = servidorElegido(datos);
-            return actuales.length > 0 && !!elegido && !actuales.includes(elegido);
+            return !!elegido && actuales.some((actual) => actual !== elegido);
         }
 
         function mensaje(id, texto, exito) {
@@ -1535,7 +1535,7 @@
             await conBoton(evento.submitter, async () => {
                 try {
                     const proveedorElegido = leerProveedor($("bloque-proveedor"));
-                    if (cambiaDeServidor(editando, proveedorElegido) && !confirm(`${editando.nombre} pasará a otro servidor (${servidorElegido(proveedorElegido)}).\n\nSe borrarán su Mi Lista, Seguir viendo, historial y los bloqueos de categorías, porque pertenecen al catálogo anterior. No se puede deshacer.`)) {
+                    if (cambiaDeServidor(editando, proveedorElegido) && !confirm(`${editando.nombre} dejará de usar otro servidor al pasar a ${servidorElegido(proveedorElegido)}.\n\nSe borrarán la Mi Lista, Seguir viendo, historial y los bloqueos de categorías que tenía en el servidor anterior, porque pertenecen a ese catálogo. No se puede deshacer.`)) {
                         return;
                     }
                     editando = await api(`/admin/api/usuarios/${editando.id}/proveedor`, "PUT", proveedorElegido);
