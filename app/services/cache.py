@@ -71,6 +71,10 @@ def guardar(clave: str, valor: Any, segundos: int = SEGUNDOS_POR_DEFECTO) -> Non
     _entradas[clave] = (time.monotonic() + segundos, valor)
 
 
+def contiene(clave: str) -> bool:
+    return _leer(clave) is not _AUSENTE
+
+
 def invalidar(prefijo: str) -> int:
     claves = [clave for clave in _entradas if clave.startswith(prefijo)]
     for clave in claves:

@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi import FastAPI, HTTPException, Query, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -35,9 +35,10 @@ from app.routers import (
     subtitulos,
     visualizaciones,
 )
+from app.routers.autenticacion import ip_de
 from app.routers.conexiones import cerrar_clientes, cliente_compartido
 from app.services import deportes as calendario_deportivo
-from app.services import trailers
+from app.services import limite_acceso, trailers
 from app.services.precalentar import precalentar
 
 
@@ -178,9 +179,14 @@ async def pagina_trailer() -> FileResponse:
 @aplicacion.post("/trailer/fallo", include_in_schema=False)
 async def fallo_de_trailer(
     sesion_bd: SesionBD,
+    peticion: Request,
     v: Annotated[str, Query(pattern=r"^[\w-]{11}$")],
     codigo: Annotated[str | None, Query(max_length=20)] = None,
 ) -> dict[str, str | None]:
+    if not limite_acceso.admitir_reporte(ip_de(peticion)):
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS, detail="Demasiados reportes; espera unos minutos"
+        )
     reemplazo = await trailers.reportar_fallo(sesion_bd, v, codigo)
     return {
         "video_id": reemplazo.video_id if reemplazo else None,

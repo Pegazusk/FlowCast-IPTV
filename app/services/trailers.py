@@ -8,7 +8,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import TrailerTmdb, VideoNoIncrustable
-from app.services import titulos, tmdb, youtube
+from app.services import cache, titulos, tmdb, youtube
 
 MAXIMO_REVISADOS = 5
 CONSULTAS_SIMULTANEAS = 8
@@ -101,9 +101,22 @@ async def obtener(
     return encontrado
 
 
+def clave_incrustable(video_id: str) -> str:
+    return f"youtube:incrustable:{video_id}"
+
+
+async def es_conocido(sesion_bd: AsyncSession, video_id: str) -> bool:
+    if cache.contiene(clave_incrustable(video_id)):
+        return True
+    consulta = select(TrailerTmdb.video_id).where(TrailerTmdb.video_id == video_id).limit(1)
+    return (await sesion_bd.execute(consulta)).first() is not None
+
+
 async def reportar_fallo(
     sesion_bd: AsyncSession, video_id: str, codigo: str | None
 ) -> tmdb.Trailer | None:
+    if not await es_conocido(sesion_bd, video_id):
+        return None
     await sesion_bd.execute(
         insert(VideoNoIncrustable)
         .values(video_id=video_id, codigo=codigo)

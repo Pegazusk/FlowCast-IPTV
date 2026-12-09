@@ -4,8 +4,11 @@ MAXIMO_POR_CUENTA = 5
 MAXIMO_POR_IP = 20
 SEGUNDOS_VENTANA = 900
 
+MAXIMO_REPORTES_POR_IP = 20
+
 _fallos_por_cuenta: dict[str, list[float]] = {}
 _fallos_por_ip: dict[str, list[float]] = {}
+_reportes_por_ip: dict[str, list[float]] = {}
 
 
 def _recientes(registro: dict[str, list[float]], clave: str, ahora: float) -> list[float]:
@@ -41,6 +44,16 @@ def registrar_exito(cuenta: str) -> None:
     _fallos_por_cuenta.pop(cuenta, None)
 
 
+def admitir_reporte(ip: str | None) -> bool:
+    clave = ip or ""
+    ahora = time.monotonic()
+    if len(_recientes(_reportes_por_ip, clave, ahora)) >= MAXIMO_REPORTES_POR_IP:
+        return False
+    _reportes_por_ip.setdefault(clave, []).append(ahora)
+    return True
+
+
 def olvidar() -> None:
     _fallos_por_cuenta.clear()
     _fallos_por_ip.clear()
+    _reportes_por_ip.clear()

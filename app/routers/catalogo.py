@@ -330,10 +330,15 @@ def _pagina(elementos: list[Any], desde: int, limite: int | None) -> list[Any]:
     return elementos[desde : desde + limite if limite else None]
 
 
-async def _consultar(clave: str, segundos: int, llamada: Callable[[], Awaitable[Any]]) -> Any:
-    obtener = (
-        cache.obtener_con_respaldo if segundos == SEGUNDOS_LISTAS else cache.obtener_o_calcular
-    )
+async def _consultar(
+    clave: str,
+    segundos: int,
+    llamada: Callable[[], Awaitable[Any]],
+    con_respaldo: bool | None = None,
+) -> Any:
+    if con_respaldo is None:
+        con_respaldo = segundos == SEGUNDOS_LISTAS
+    obtener = cache.obtener_con_respaldo if con_respaldo else cache.obtener_o_calcular
     try:
         return await obtener(clave, llamada, segundos)
     except xtream.ContenidoNoEncontrado as error:
@@ -458,6 +463,7 @@ async def obtener_epg_canal(
         contexto.clave("epg", canal_id, limite),
         SEGUNDOS_EPG,
         lambda: xtream.obtener_epg(contexto.credenciales, canal_id, limite, cliente=cliente),
+        con_respaldo=False,
     )
     ahora = _ahora()
     vigentes = [p for p in programas if p.fin > ahora][:limite]
@@ -664,7 +670,7 @@ async def _trailer(
 
 async def _se_puede_incrustar(video_id: str) -> bool:
     return await cache.obtener_o_calcular(
-        f"youtube:incrustable:{video_id}",
+        trailers.clave_incrustable(video_id),
         lambda: _incrustable(video_id),
         SEGUNDOS_TRAILER,
     )
@@ -897,18 +903,18 @@ async def destacados(
     peliculas, series = await asyncio.gather(
         _lista_completa(contexto, cliente, "pelicula"), _lista_completa(contexto, cliente, "serie")
     )
-    recientes = sorted(_sin_duplicados(peliculas), key=lambda p: p.agregado_en or "", reverse=True)[
-        :limite
-    ]
-    valoradas = sorted(
-        series, key=lambda s: (s.calificacion or 0, s.fecha_estreno or ""), reverse=True
-    )[:limite]
     b_peliculas, b_series = await asyncio.gather(
         _categorias_bloqueadas(contexto, cliente, control.bloqueos, "pelicula"),
         _categorias_bloqueadas(contexto, cliente, control.bloqueos, "serie"),
     )
-    recientes = _visibles(recientes, b_peliculas, control)
-    valoradas = _visibles(valoradas, b_series, control)
+    recientes = _ordenar(_visibles(_sin_duplicados(peliculas), b_peliculas, control), "agregadas")[
+        :limite
+    ]
+    valoradas = sorted(
+        _visibles(series, b_series, control),
+        key=lambda s: (s.calificacion or 0, s.fecha_estreno or ""),
+        reverse=True,
+    )[:limite]
     return esquemas.Destacados(
         peliculas=_modelos(esquemas.Pelicula, recientes, b_peliculas),
         series=_modelos(esquemas.Serie, valoradas, b_series),
