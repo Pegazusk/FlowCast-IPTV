@@ -206,7 +206,6 @@ CREATE TABLE video_no_incrustable (
     codigo        text,
     registrado_en timestamptz NOT NULL DEFAULT now()
 );
-COMMIT;
 
 CREATE TABLE creditos_serie (
     conexion_id    uuid        NOT NULL REFERENCES conexion_xtream(id) ON DELETE CASCADE,
@@ -296,3 +295,4 @@ CREATE TABLE equipo_favorito (
     creado_en  timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (perfil_id, liga, equipo_id)
 );
+COMMIT;

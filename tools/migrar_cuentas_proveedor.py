@@ -69,7 +69,6 @@ DDL = [
         actualizado_en timestamptz NOT NULL DEFAULT now(),
         PRIMARY KEY (huella, serie_id)
     )""",
-    "DELETE FROM trailer_tmdb WHERE consultado_en < '2026-11-03 06:00:00+00'",
     """CREATE TABLE IF NOT EXISTS evento_reproduccion (
         id                  bigserial    PRIMARY KEY,
         usuario_id          uuid         NOT NULL REFERENCES usuario(id) ON DELETE CASCADE,
