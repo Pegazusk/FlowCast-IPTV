@@ -509,6 +509,7 @@
                 <button class="pestana activa" type="button" data-pestana="usuarios">Cuentas FlowCast</button>
                 <button class="pestana" type="button" data-pestana="proveedores">Cuentas de proveedor</button>
                 <button class="pestana" type="button" data-pestana="reproduccion">Reproducción</button>
+                <button class="pestana" type="button" data-pestana="actividad">Actividad</button>
             </nav>
             <section id="vista-reproduccion" class="oculta">
                 <div class="barra">
@@ -570,6 +571,71 @@
                             <tbody id="tabla-fallas"></tbody>
                         </table>
                     </div>
+                </div>
+            </section>
+            <section id="vista-actividad" class="oculta">
+                <div class="barra">
+                    <h2>Actividad</h2>
+                    <span class="espacio"></span>
+                    <select id="actividad-dias" style="width: auto">
+                        <option value="1">Último día</option>
+                        <option value="7" selected>Últimos 7 días</option>
+                        <option value="30">Últimos 30 días</option>
+                        <option value="90">Últimos 90 días</option>
+                        <option value="365">Último año</option>
+                    </select>
+                    <button id="boton-actualizar-actividad" class="boton" type="button">Actualizar</button>
+                    <button id="boton-exportar-actividad" class="boton" type="button">Descargar CSV</button>
+                </div>
+                <p id="actividad-error" class="error"></p>
+                <div id="actividad-tarjetas" class="resumen-tarjetas"></div>
+                <div class="resumen-bloque" style="margin-bottom: 16px">
+                    <h3>Por dispositivo</h3>
+                    <div class="tabla-contenedor">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Dispositivo</th>
+                                    <th>Usuario</th>
+                                    <th>Reproducciones</th>
+                                    <th>Tiempo visto</th>
+                                    <th>Última actividad</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody id="tabla-aparatos"></tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="resumen-bloque">
+                    <div class="barra">
+                        <h2 id="titulo-registro">Todo lo que se vio</h2>
+                        <span class="espacio"></span>
+                        <select id="actividad-tipo" style="width: auto">
+                            <option value="">Canales, películas y series</option>
+                            <option value="en_vivo">Solo canales</option>
+                            <option value="pelicula">Solo películas</option>
+                            <option value="episodio">Solo series</option>
+                        </select>
+                        <input id="actividad-buscar" type="search" placeholder="Buscar por título">
+                        <button id="boton-quitar-filtro" class="boton oculta" type="button">Ver todos los dispositivos</button>
+                    </div>
+                    <div class="tabla-contenedor">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Cuándo</th>
+                                    <th>Usuario</th>
+                                    <th>Dispositivo</th>
+                                    <th>Contenido</th>
+                                    <th>Tiempo visto</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tabla-actividad"></tbody>
+                        </table>
+                    </div>
+                    <p id="actividad-pie" class="secundario"></p>
+                    <button id="boton-mas-actividad" class="boton oculta" type="button">Ver más</button>
                 </div>
             </section>
             <section id="vista-proveedores" class="oculta">
@@ -968,10 +1034,13 @@
             $("vista-usuarios").classList.toggle("oculta", nombre !== "usuarios");
             $("vista-proveedores").classList.toggle("oculta", nombre !== "proveedores");
             $("vista-reproduccion").classList.toggle("oculta", nombre !== "reproduccion");
+            $("vista-actividad").classList.toggle("oculta", nombre !== "actividad");
             if (nombre === "proveedores") {
                 cargarCuentas();
             } else if (nombre === "reproduccion") {
                 cargarReproduccion();
+            } else if (nombre === "actividad") {
+                cargarActividad();
             }
         }
 
@@ -1463,7 +1532,7 @@
             });
         });
 
-        const nombresDispositivo = { tizen: "Samsung", webos: "LG", windows: "Windows", android: "Android", navegador: "Navegador" };
+        const nombresDispositivo = { tizen: "Samsung", webos: "LG", windows: "Windows", android: "Android", androidtv: "Android TV", roku: "Roku", navegador: "Navegador" };
         const nombresTipo = { en_vivo: "Canal", pelicula: "Película", episodio: "Serie" };
 
         function filaDeTabla(cuerpo, valores) {
@@ -1489,7 +1558,7 @@
             cuerpo.appendChild(fila);
         }
 
-        function tarjeta(titulo, cifra, detalle, mala) {
+        function tarjeta(titulo, cifra, detalle, mala, destino) {
             const contenedor = document.createElement("div");
             contenedor.className = "resumen-tarjeta";
             const nombre = document.createElement("div");
@@ -1505,7 +1574,7 @@
                 nota.textContent = detalle;
                 contenedor.appendChild(nota);
             }
-            $("reproduccion-tarjetas").appendChild(contenedor);
+            (destino || $("reproduccion-tarjetas")).appendChild(contenedor);
         }
 
         function columnaDeGrafica(contenedor, valores, maximo, eje, titulo) {
@@ -1629,6 +1698,190 @@
 
         $("reproduccion-dias").addEventListener("change", cargarReproduccion);
         $("boton-actualizar-reproduccion").addEventListener("click", cargarReproduccion);
+
+        const actividad = { aparato: null, usuario: null, cargadas: 0, turno: 0 };
+        const REGISTROS_POR_PAGINA = 200;
+
+        function tiempoVisto(segundos) {
+            if (segundos === null || segundos === undefined) {
+                return "Sin dato";
+            }
+            const minutos = Math.round(segundos / 60);
+            if (minutos < 1) {
+                return "Menos de 1 min";
+            }
+            if (minutos < 60) {
+                return `${minutos} min`;
+            }
+            return `${Math.floor(minutos / 60)} h ${String(minutos % 60).padStart(2, "0")} min`;
+        }
+
+        function minutoDelVideo(segundos) {
+            const total = Math.floor(segundos);
+            const horas = Math.floor(total / 3600);
+            const minutos = String(Math.floor((total % 3600) / 60)).padStart(horas ? 2 : 1, "0");
+            const resto = String(total % 60).padStart(2, "0");
+            return horas ? `${horas}:${minutos}:${resto}` : `${minutos}:${resto}`;
+        }
+
+        function diaYHora(texto) {
+            return new Date(texto).toLocaleString("es-MX", { weekday: "short", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+        }
+
+        function soloHora(texto) {
+            return new Date(texto).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" });
+        }
+
+        function nombreDelAparato(dato) {
+            return dato.nombre_dispositivo || nombresDispositivo[dato.dispositivo] || dato.dispositivo || "Dispositivo sin identificar";
+        }
+
+        function detalleDelAparato(dato) {
+            return [dato.modelo, dato.version_app ? `v${dato.version_app}` : "", dato.ip].filter(Boolean).join(" · ");
+        }
+
+        function filtrosDeActividad() {
+            const filtros = new URLSearchParams({ dias: $("actividad-dias").value });
+            if (actividad.aparato) {
+                filtros.set("aparato_id", actividad.aparato);
+            }
+            if (actividad.usuario) {
+                filtros.set("usuario_id", actividad.usuario);
+            }
+            if ($("actividad-tipo").value) {
+                filtros.set("tipo_contenido", $("actividad-tipo").value);
+            }
+            if ($("actividad-buscar").value.trim()) {
+                filtros.set("buscar", $("actividad-buscar").value.trim());
+            }
+            return filtros;
+        }
+
+        function elegirAparato(aparato) {
+            actividad.aparato = aparato ? aparato.aparato_id : null;
+            actividad.usuario = aparato ? aparato.usuario_id : null;
+            $("titulo-registro").textContent = aparato
+                ? `Lo que se vio en ${nombreDelAparato(aparato)} (${aparato.usuario || "sin usuario"})`
+                : "Todo lo que se vio";
+            $("boton-quitar-filtro").classList.toggle("oculta", !aparato);
+            cargarRegistro(false);
+        }
+
+        function pintarAparatos(aparatos) {
+            const tarjetas = $("actividad-tarjetas");
+            tarjetas.textContent = "";
+            const segundos = aparatos.reduce((suma, aparato) => suma + aparato.segundos_vistos, 0);
+            const reproducciones = aparatos.reduce((suma, aparato) => suma + aparato.reproducciones, 0);
+            tarjeta("Tiempo visto", tiempoVisto(segundos), "Suma de todos los dispositivos", false, tarjetas);
+            tarjeta("Reproducciones", reproducciones, "Cada vez que se abrió un canal, película o episodio", false, tarjetas);
+            tarjeta("Dispositivos con actividad", aparatos.length, "", false, tarjetas);
+            const cuerpo = $("tabla-aparatos");
+            cuerpo.textContent = "";
+            aparatos.forEach((aparato) => {
+                const fila = document.createElement("tr");
+                celda(fila, nombreDelAparato(aparato), detalleDelAparato(aparato));
+                celda(fila, aparato.usuario || "");
+                celda(fila, String(aparato.reproducciones));
+                celda(fila, tiempoVisto(aparato.segundos_vistos));
+                celda(fila, haceCuanto(aparato.ultima_senal_en), fechaYHora(aparato.ultima_senal_en));
+                const acciones = celda(fila, "");
+                const boton = document.createElement("button");
+                boton.type = "button";
+                boton.className = "boton";
+                boton.textContent = "Ver su registro";
+                boton.addEventListener("click", () => elegirAparato(aparato));
+                acciones.appendChild(boton);
+                cuerpo.appendChild(fila);
+            });
+            if (!aparatos.length) {
+                tablaVacia(cuerpo, 6);
+            }
+        }
+
+        function pintarRegistro(registros, anadir) {
+            const cuerpo = $("tabla-actividad");
+            if (!anadir) {
+                cuerpo.textContent = "";
+                actividad.cargadas = 0;
+            }
+            registros.forEach((registro) => {
+                const medido = registro.segundos_vistos !== null;
+                const fila = document.createElement("tr");
+                celda(fila, diaYHora(registro.iniciado_en), medido ? `hasta las ${soloHora(registro.ultima_senal_en)}` : "");
+                celda(fila, registro.usuario || "", registro.perfil ? `Perfil: ${registro.perfil}` : "");
+                celda(fila, nombreDelAparato(registro), detalleDelAparato(registro));
+                const tramo = registro.posicion_inicial !== null && registro.posicion_final !== null
+                    ? `del ${minutoDelVideo(registro.posicion_inicial)} al ${minutoDelVideo(registro.posicion_final)}${registro.duracion_segundos ? ` de ${minutoDelVideo(registro.duracion_segundos)}` : ""}`
+                    : "";
+                celda(fila, registro.titulo || registro.contenido_id, [nombresTipo[registro.tipo_contenido], registro.detalle, tramo].filter(Boolean).join(" · "));
+                celda(fila, tiempoVisto(registro.segundos_vistos), medido ? "" : "La app no lo informó");
+                cuerpo.appendChild(fila);
+            });
+            actividad.cargadas += registros.length;
+            if (!actividad.cargadas) {
+                tablaVacia(cuerpo, 5);
+            }
+            $("actividad-pie").textContent = actividad.cargadas ? `${actividad.cargadas} ${actividad.cargadas === 1 ? "registro mostrado" : "registros mostrados"}` : "";
+            $("boton-mas-actividad").classList.toggle("oculta", registros.length < REGISTROS_POR_PAGINA);
+        }
+
+        async function cargarRegistro(anadir) {
+            const turno = ++actividad.turno;
+            const filtros = filtrosDeActividad();
+            filtros.set("limite", REGISTROS_POR_PAGINA);
+            filtros.set("desde", anadir ? actividad.cargadas : 0);
+            try {
+                const registros = await api(`/admin/api/visualizaciones?${filtros}`);
+                if (turno === actividad.turno) {
+                    $("actividad-error").textContent = "";
+                    pintarRegistro(registros, anadir);
+                }
+            } catch (error) {
+                $("actividad-error").textContent = error.message;
+            }
+        }
+
+        async function cargarActividad() {
+            try {
+                pintarAparatos(await api(`/admin/api/visualizaciones/aparatos?dias=${$("actividad-dias").value}`));
+                $("actividad-error").textContent = "";
+            } catch (error) {
+                $("actividad-error").textContent = error.message;
+            }
+            await cargarRegistro(false);
+        }
+
+        async function descargarActividad() {
+            const pedir = () => fetch(`/admin/api/visualizaciones/exportar?${filtrosDeActividad()}`, {
+                headers: { Authorization: `Bearer ${sesion.token_acceso}` }
+            });
+            let respuesta = await pedir();
+            if (respuesta.status === 401 && await refrescar()) {
+                respuesta = await pedir();
+            }
+            if (!respuesta.ok) {
+                $("actividad-error").textContent = "No se pudo descargar el registro";
+                return;
+            }
+            const enlace = document.createElement("a");
+            enlace.href = URL.createObjectURL(await respuesta.blob());
+            enlace.download = `flowcast-actividad-${new Date().toISOString().slice(0, 10)}.csv`;
+            document.body.appendChild(enlace);
+            enlace.click();
+            enlace.remove();
+            setTimeout(() => URL.revokeObjectURL(enlace.href), 10000);
+        }
+
+        $("actividad-dias").addEventListener("change", cargarActividad);
+        $("actividad-tipo").addEventListener("change", () => cargarRegistro(false));
+        $("actividad-buscar").addEventListener("input", () => {
+            clearTimeout(actividad.espera);
+            actividad.espera = setTimeout(() => cargarRegistro(false), 350);
+        });
+        $("boton-actualizar-actividad").addEventListener("click", cargarActividad);
+        $("boton-exportar-actividad").addEventListener("click", descargarActividad);
+        $("boton-quitar-filtro").addEventListener("click", () => elegirAparato(null));
+        $("boton-mas-actividad").addEventListener("click", () => cargarRegistro(true));
 
         if (sesion) {
             mostrarPanel();
