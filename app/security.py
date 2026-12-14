@@ -1,6 +1,8 @@
+import asyncio
 import hashlib
 import secrets
 import uuid
+import weakref
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -11,6 +13,7 @@ from argon2.exceptions import InvalidHashError, VerifyMismatchError
 from app.config import configuracion
 
 _hasheador = PasswordHasher()
+HILOS_ARGON2 = 2
 
 
 def generar_hash_contrasena(contrasena: str) -> str:
@@ -22,6 +25,30 @@ def verificar_contrasena(contrasena: str, hash_contrasena: str) -> bool:
         return _hasheador.verify(hash_contrasena, contrasena)
     except (VerifyMismatchError, InvalidHashError):
         return False
+
+
+_cupos_argon2: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _cupo_argon2() -> asyncio.Semaphore:
+    bucle = asyncio.get_running_loop()
+    cupo = _cupos_argon2.get(bucle)
+    if cupo is None:
+        cupo = asyncio.Semaphore(HILOS_ARGON2)
+        _cupos_argon2[bucle] = cupo
+    return cupo
+
+
+async def verificar_contrasena_en_hilo(contrasena: str, hash_contrasena: str) -> bool:
+    async with _cupo_argon2():
+        return await asyncio.to_thread(verificar_contrasena, contrasena, hash_contrasena)
+
+
+async def generar_hash_contrasena_en_hilo(contrasena: str) -> str:
+    async with _cupo_argon2():
+        return await asyncio.to_thread(generar_hash_contrasena, contrasena)
 
 
 ALGORITMO = "HS256"

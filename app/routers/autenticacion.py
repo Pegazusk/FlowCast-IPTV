@@ -117,7 +117,7 @@ async def registrar(
         )
     usuario = Usuario(
         correo=datos.correo,
-        hash_contrasena=security.generar_hash_contrasena(datos.contrasena),
+        hash_contrasena=await security.generar_hash_contrasena_en_hilo(datos.contrasena),
         nombre=datos.nombre,
         nombre_usuario=datos.nombre_usuario,
     )
@@ -143,7 +143,7 @@ async def iniciar_sesion(
 ) -> RespuestaTokens:
     identificador = datos.identificador
     ip = ip_de(peticion)
-    espera = limite_acceso.segundos_de_espera(identificador, ip)
+    espera = limite_acceso.reservar_intento(identificador, ip)
     if espera:
         minutos = max(1, round(espera / 60))
         raise HTTPException(
@@ -160,11 +160,12 @@ async def iniciar_sesion(
     usuario = (await sesion_bd.execute(consulta)).scalar_one_or_none()
 
     hash_a_comprobar = usuario.hash_contrasena if usuario is not None else _HASH_SENUELO
-    contrasena_correcta = security.verificar_contrasena(datos.contrasena, hash_a_comprobar)
+    contrasena_correcta = await security.verificar_contrasena_en_hilo(
+        datos.contrasena, hash_a_comprobar
+    )
     if usuario is None or not contrasena_correcta:
-        limite_acceso.registrar_fallo(identificador, ip)
         raise _credenciales_invalidas()
-    limite_acceso.registrar_exito(identificador)
+    limite_acceso.confirmar_exito(identificador, ip)
     if not usuario.activo:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cuenta desactivada")
 
