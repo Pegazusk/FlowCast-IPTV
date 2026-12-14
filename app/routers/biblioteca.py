@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
-from sqlalchemy import delete, select
+from sqlalchemy import Select, delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.deps import AparatoActual, SesionBD, UsuarioActual
@@ -41,13 +41,23 @@ Limite = Annotated[int, Query(ge=1, le=500)]
 FiltroConexion = Annotated[uuid.UUID | None, Query(description="Solo contenido de esa conexión")]
 
 
+def _conexiones_activas(usuario_id: uuid.UUID) -> Select[tuple[uuid.UUID]]:
+    return select(ConexionXtream.id).where(
+        ConexionXtream.usuario_id == usuario_id, ConexionXtream.archivada_en.is_(None)
+    )
+
+
+async def _es_conexion_activa(
+    sesion_bd: AsyncSession, usuario_id: uuid.UUID, conexion_id: uuid.UUID
+) -> bool:
+    consulta = _conexiones_activas(usuario_id).where(ConexionXtream.id == conexion_id)
+    return (await sesion_bd.execute(consulta)).scalar_one_or_none() is not None
+
+
 async def _exigir_conexion_propia(
     sesion_bd: AsyncSession, usuario: Usuario, conexion_id: uuid.UUID
 ) -> None:
-    consulta = select(ConexionXtream.id).where(
-        ConexionXtream.id == conexion_id, ConexionXtream.usuario_id == usuario.id
-    )
-    if (await sesion_bd.execute(consulta)).scalar_one_or_none() is None:
+    if not await _es_conexion_activa(sesion_bd, usuario.id, conexion_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Conexión no encontrada")
 
 
@@ -60,7 +70,10 @@ async def listar_favoritos(
     tipo_contenido: TipoFavorito | None = None,
     conexion_id: FiltroConexion = None,
 ) -> list[RespuestaFavorito]:
-    consulta = select(Favorito).where(Favorito.perfil_id == perfil.id)
+    consulta = select(Favorito).where(
+        Favorito.perfil_id == perfil.id,
+        Favorito.conexion_id.in_(_conexiones_activas(usuario.id)),
+    )
     if tipo_contenido is not None:
         consulta = consulta.where(Favorito.tipo_contenido == tipo_contenido)
     if conexion_id is not None:
@@ -99,7 +112,9 @@ async def quitar_favorito(
     stream_id: str,
 ) -> None:
     favorito = await sesion_bd.get(Favorito, (perfil.id, conexion_id, tipo_contenido, stream_id))
-    if favorito is not None:
+    if favorito is not None and await _es_conexion_activa(
+        sesion_bd, perfil.usuario_id, conexion_id
+    ):
         await sesion_bd.delete(favorito)
         await sesion_bd.commit()
 
@@ -114,7 +129,9 @@ async def listar_continuar_viendo(
     limite: Limite = 50,
 ) -> list[RespuestaProgreso]:
     consulta = select(ProgresoReproduccion).where(
-        ProgresoReproduccion.perfil_id == perfil.id, ProgresoReproduccion.completado.is_(False)
+        ProgresoReproduccion.perfil_id == perfil.id,
+        ProgresoReproduccion.completado.is_(False),
+        ProgresoReproduccion.conexion_id.in_(_conexiones_activas(usuario.id)),
     )
     if conexion_id is not None:
         consulta = consulta.where(ProgresoReproduccion.conexion_id == conexion_id)
@@ -189,7 +206,7 @@ async def ver_progreso(
     progreso = await sesion_bd.get(
         ProgresoReproduccion, (perfil.id, conexion_id, tipo_contenido, stream_id)
     )
-    if progreso is None:
+    if progreso is None or not await _es_conexion_activa(sesion_bd, perfil.usuario_id, conexion_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Sin progreso guardado")
     return RespuestaProgreso.model_validate(progreso)
 
@@ -207,7 +224,9 @@ async def borrar_progreso(
     progreso = await sesion_bd.get(
         ProgresoReproduccion, (perfil.id, conexion_id, tipo_contenido, stream_id)
     )
-    if progreso is not None:
+    if progreso is not None and await _es_conexion_activa(
+        sesion_bd, perfil.usuario_id, conexion_id
+    ):
         await sesion_bd.delete(progreso)
         await sesion_bd.commit()
 
@@ -222,7 +241,10 @@ async def listar_historial(
     tipo_contenido: TipoHistorial | None = None,
     limite: Limite = 50,
 ) -> list[RespuestaHistorial]:
-    consulta = select(Historial).where(Historial.perfil_id == perfil.id)
+    consulta = select(Historial).where(
+        Historial.perfil_id == perfil.id,
+        Historial.conexion_id.in_(_conexiones_activas(usuario.id)),
+    )
     if conexion_id is not None:
         consulta = consulta.where(Historial.conexion_id == conexion_id)
     if tipo_contenido is not None:
@@ -269,14 +291,23 @@ async def borrar_entrada_historial(
     perfil: PerfilPropio, sesion_bd: SesionBD, entrada_id: int
 ) -> None:
     await sesion_bd.execute(
-        delete(Historial).where(Historial.id == entrada_id, Historial.perfil_id == perfil.id)
+        delete(Historial).where(
+            Historial.id == entrada_id,
+            Historial.perfil_id == perfil.id,
+            Historial.conexion_id.in_(_conexiones_activas(perfil.usuario_id)),
+        )
     )
     await sesion_bd.commit()
 
 
 @router.delete("/historial", status_code=status.HTTP_204_NO_CONTENT)
 async def vaciar_historial(perfil: PerfilPropio, sesion_bd: SesionBD) -> None:
-    await sesion_bd.execute(delete(Historial).where(Historial.perfil_id == perfil.id))
+    await sesion_bd.execute(
+        delete(Historial).where(
+            Historial.perfil_id == perfil.id,
+            Historial.conexion_id.in_(_conexiones_activas(perfil.usuario_id)),
+        )
+    )
     await sesion_bd.commit()
 
 
@@ -285,7 +316,9 @@ async def ver_pistas_de_serie(
     perfil: PerfilPropio, sesion_bd: SesionBD, conexion_id: uuid.UUID, serie_id: str
 ) -> EsquemaPistas:
     guardadas = await sesion_bd.get(PistasSerie, (perfil.id, conexion_id, serie_id))
-    if guardadas is None:
+    if guardadas is None or not await _es_conexion_activa(
+        sesion_bd, perfil.usuario_id, conexion_id
+    ):
         return EsquemaPistas()
     return EsquemaPistas(audio=guardadas.audio, subtitulos=guardadas.subtitulos)
 

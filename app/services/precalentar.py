@@ -16,7 +16,8 @@ registro = logging.getLogger("flowcast.precalentar")
 
 async def precalentar() -> None:
     async with FabricaSesiones() as sesion_bd:
-        conexiones = list((await sesion_bd.execute(select(ConexionXtream))).scalars())
+        activas = select(ConexionXtream).where(ConexionXtream.archivada_en.is_(None))
+        conexiones = list((await sesion_bd.execute(activas)).scalars())
     vistas: set[str] = set()
     async with httpx.AsyncClient(
         timeout=SEGUNDOS_ESPERA, headers=xtream.CABECERAS, follow_redirects=True

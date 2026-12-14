@@ -753,6 +753,13 @@
                 <p id="proveedor-mensaje" class="error"></p>
             </form>
 
+            <div id="seccion-bibliotecas" class="seccion">
+                <h4>Bibliotecas guardadas</h4>
+                <p id="bibliotecas-ayuda" class="secundario"></p>
+                <div id="lista-bibliotecas"></div>
+                <p id="bibliotecas-mensaje" class="error" role="status"></p>
+            </div>
+
             <div id="seccion-sesiones" class="seccion">
                 <h4>Sesiones</h4>
                 <p id="sesiones-actuales" class="secundario"></p>
@@ -980,10 +987,7 @@
                         $("proveedores-error").textContent = `${nombre} la usan ${cuenta.usuarios.join(", ")} y no hay cuenta predeterminada a la cual pasarlos.`;
                         return;
                     }
-                    const pregunta = cuenta.usuarios.length
-                        ? `La cuenta ${nombre} la usan: ${cuenta.usuarios.join(", ")}.\n\nSe pasarán a la cuenta predeterminada ${predeterminada.etiqueta} (${predeterminada.servidor}) y después se eliminará. ¿Continuar?`
-                        : `¿Eliminar la cuenta ${nombre}?`;
-                    if (!confirm(pregunta)) {
+                    if (!confirm(preguntaEliminarCuenta(cuenta, predeterminada))) {
                         return;
                     }
                     try {
@@ -997,6 +1001,18 @@
                 }));
                 cuerpo.appendChild(fila);
             });
+        }
+
+        function preguntaEliminarCuenta(cuenta, predeterminada) {
+            const nombre = `${cuenta.etiqueta} (${cuenta.servidor})`;
+            if (!cuenta.usuarios.length) {
+                return `¿Eliminar la cuenta ${nombre}?`;
+            }
+            const traslado = `La cuenta ${nombre} la usan: ${cuenta.usuarios.join(", ")}.\n\nSe pasarán a la cuenta predeterminada ${predeterminada.etiqueta} (${predeterminada.servidor}) y después se eliminará.`;
+            if (predeterminada.servidor === cuenta.servidor) {
+                return `${traslado} ¿Continuar?`;
+            }
+            return `${traslado}\n\n${predeterminada.servidor} es otro servidor: la Mi Lista, Seguir viendo, historial y bloqueos de categorías que tienen en ${cuenta.servidor} se guardan y vuelven si regresan a ese servidor. En ${predeterminada.servidor} recuperan la biblioteca que tuvieran guardada de ese servidor o empiezan con ella vacía.\n\n¿Continuar?`;
         }
 
         function reemplazarCuenta(cuenta) {
@@ -1223,6 +1239,37 @@
             return !!elegido && actuales.some((actual) => actual !== elegido);
         }
 
+        function contar(cantidad, singular, plural) {
+            return `${cantidad} ${cantidad === 1 ? singular : plural}`;
+        }
+
+        function resumenDeBiblioteca(biblioteca) {
+            return [
+                `${contar(biblioteca.favoritos, "título", "títulos")} en Mi Lista`,
+                contar(biblioteca.avances, "avance", "avances"),
+                `${contar(biblioteca.historial, "reproducción", "reproducciones")} en el historial`
+            ].join(", ");
+        }
+
+        function avisoDeCambioDeServidor(usuario, datos) {
+            if (!cambiaDeServidor(usuario, datos)) {
+                return "";
+            }
+            const destino = servidorElegido(datos);
+            const guardada = (usuario.bibliotecas_guardadas || []).find((biblioteca) => biblioteca.servidor === destino);
+            let llegada = `En ${destino} empieza con la biblioteca vacía.`;
+            if ((usuario.proveedores || []).some((proveedor) => proveedor.servidor === destino)) {
+                llegada = `En ${destino} conserva la biblioteca que ya tiene ahí.`;
+            } else if (guardada) {
+                llegada = `En ${destino} recupera la biblioteca que tenía guardada de ese servidor (${resumenDeBiblioteca(guardada)}).`;
+            }
+            return `${usuario.nombre} dejará de usar otro servidor al pasar a ${destino}.\n\nSu Mi Lista, Seguir viendo, historial y bloqueos de categorías del servidor anterior no se borran: se guardan y vuelven si regresa a ese servidor. ${llegada}`;
+        }
+
+        function preguntaEliminarBiblioteca(usuario, biblioteca) {
+            return `¿Eliminar definitivamente la biblioteca que ${usuario.nombre} tenía en ${biblioteca.servidor}?\n\nSe borrarán ${resumenDeBiblioteca(biblioteca)}, además de sus bloqueos de categorías y preferencias de audio. Si vuelve a ese servidor empezará con la biblioteca vacía. No se puede deshacer.`;
+        }
+
         function mensaje(id, texto, exito) {
             const elemento = $(id);
             elemento.textContent = texto || "";
@@ -1333,6 +1380,52 @@
             });
         }
 
+        function pintarBibliotecas() {
+            const guardadas = editando.bibliotecas_guardadas || [];
+            const contenedor = $("lista-bibliotecas");
+            contenedor.textContent = "";
+            $("bibliotecas-ayuda").textContent = guardadas.length
+                ? "Mi Lista, Seguir viendo, historial y bloqueos de categorías de los servidores que dejó de usar. Cada una vuelve sola si el usuario regresa a ese servidor."
+                : "Ninguna. Cuando el usuario cambia de servidor, su Mi Lista, Seguir viendo, historial y bloqueos de categorías se guardan aquí y vuelven si regresa a ese servidor.";
+            guardadas.forEach((biblioteca) => {
+                const tarjeta = document.createElement("div");
+                tarjeta.className = "dispositivo";
+                const titulo = document.createElement("div");
+                titulo.className = "dispositivo-titulo";
+                titulo.textContent = [biblioteca.servidor, biblioteca.etiqueta].filter(Boolean).join(" · ");
+                tarjeta.appendChild(titulo);
+                const lista = document.createElement("dl");
+                fila(lista, "Guardada", `${haceCuanto(biblioteca.archivada_en)} (${fechaYHora(biblioteca.archivada_en)})`);
+                fila(lista, "Mi Lista", contar(biblioteca.favoritos, "título", "títulos"));
+                fila(lista, "Avances", contar(biblioteca.avances, "título", "títulos"));
+                fila(lista, "Historial", contar(biblioteca.historial, "reproducción", "reproducciones"));
+                tarjeta.appendChild(lista);
+                tarjeta.appendChild(boton("Eliminar definitivamente", "peligro", () => eliminarBiblioteca(editando, biblioteca)));
+                contenedor.appendChild(tarjeta);
+            });
+        }
+
+        async function eliminarBiblioteca(usuario, biblioteca) {
+            const sigueAbierta = () => $("dialogo").open && editando?.id === usuario.id;
+            mensaje("bibliotecas-mensaje", "");
+            if (!confirm(preguntaEliminarBiblioteca(usuario, biblioteca))) {
+                return;
+            }
+            try {
+                await api(`/admin/api/usuarios/${usuario.id}/bibliotecas/${biblioteca.id}`, "DELETE");
+            } catch (error) {
+                if (sigueAbierta()) mensaje("bibliotecas-mensaje", error.message);
+                return;
+            }
+            const actual = usuarios.find((elemento) => elemento.id === usuario.id) || usuario;
+            actual.bibliotecas_guardadas = (actual.bibliotecas_guardadas || []).filter((otra) => otra.id !== biblioteca.id);
+            if (sigueAbierta()) {
+                editando.bibliotecas_guardadas = actual.bibliotecas_guardadas;
+                pintarBibliotecas();
+                mensaje("bibliotecas-mensaje", "Biblioteca eliminada definitivamente.", true);
+            }
+        }
+
         function abrirDialogo(usuario) {
             editando = usuario || null;
             versionFicha++;
@@ -1352,10 +1445,11 @@
             $("boton-guardar").textContent = nuevo ? "Crear usuario" : "Guardar cambios";
             $("formulario-proveedor").classList.toggle("oculta", nuevo);
             $("vigencia-proveedor").classList.toggle("oculta", nuevo);
+            $("seccion-bibliotecas").classList.toggle("oculta", nuevo);
             $("seccion-sesiones").classList.toggle("oculta", nuevo);
             $("seccion-eliminar").classList.toggle("oculta", nuevo || editando.id === sesion.usuario.id);
             mensaje("eliminar-mensaje", "");
-            ["datos-mensaje", "proveedor-mensaje", "vigencia-mensaje", "sesiones-mensaje"].forEach((id) => mensaje(id, ""));
+            ["datos-mensaje", "proveedor-mensaje", "vigencia-mensaje", "bibliotecas-mensaje", "sesiones-mensaje"].forEach((id) => mensaje(id, ""));
             if (nuevo) {
                 prepararProveedor($("bloque-proveedor-nuevo"), null);
                 const titulo = document.createElement("h4");
@@ -1366,6 +1460,7 @@
                 const actual = editando.proveedores[0];
                 prepararProveedor($("bloque-proveedor"), actual ? actual.cuenta_id : null);
                 pintarVigenciaActual();
+                pintarBibliotecas();
                 $("boton-comprobar-vigencia").disabled = !actual?.cuenta_id;
                 $("sesiones-actuales").textContent = `${editando.sesiones_activas} sesiones abiertas (teles, celulares o esta página).`;
                 cargarDispositivos(editando.id);
@@ -1535,7 +1630,8 @@
             await conBoton(evento.submitter, async () => {
                 try {
                     const proveedorElegido = leerProveedor($("bloque-proveedor"));
-                    if (cambiaDeServidor(editando, proveedorElegido) && !confirm(`${editando.nombre} dejará de usar otro servidor al pasar a ${servidorElegido(proveedorElegido)}.\n\nSe borrarán la Mi Lista, Seguir viendo, historial y los bloqueos de categorías que tenía en el servidor anterior, porque pertenecen a ese catálogo. No se puede deshacer.`)) {
+                    const aviso = avisoDeCambioDeServidor(editando, proveedorElegido);
+                    if (aviso && !confirm(aviso)) {
                         return;
                     }
                     editando = await api(`/admin/api/usuarios/${editando.id}/proveedor`, "PUT", proveedorElegido);

@@ -38,6 +38,7 @@ class ConexionXtream(Base):
     creado_en: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=text("now()")
     )
+    archivada_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     usuario: Mapped["Usuario"] = relationship()
 
@@ -68,6 +69,12 @@ class ConexionXtream(Base):
     @property
     def nombre_usuario(self) -> str:
         return cifrado.descifrar(self.nombre_usuario_cifrado)
+
+    def poner_credenciales(self, url_base: str, nombre_usuario: str, contrasena: str) -> None:
+        self.url_base_cifrada = cifrado.cifrar(url_base)
+        self.nombre_usuario_cifrado = cifrado.cifrar(nombre_usuario)
+        self.contrasena_cifrada = cifrado.cifrar(contrasena)
+        self.huella = cifrado.calcular_huella(url_base, nombre_usuario)
 
     def actualizar_desde_info(self, info: "InfoCuentaXtream") -> None:
         self.estado_cuenta = info.estado_cuenta

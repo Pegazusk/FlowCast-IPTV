@@ -122,7 +122,11 @@ async def _mas_vistos(sesion_bd: SesionBD, huella: str) -> list[tuple[str, str]]
             func.count(func.distinct(ProgresoReproduccion.perfil_id)),
         )
         .join(ConexionXtream, ConexionXtream.id == ProgresoReproduccion.conexion_id)
-        .where(ConexionXtream.huella == huella, ProgresoReproduccion.actualizado_en >= desde)
+        .where(
+            ConexionXtream.huella == huella,
+            ConexionXtream.archivada_en.is_(None),
+            ProgresoReproduccion.actualizado_en >= desde,
+        )
         .group_by(ProgresoReproduccion.tipo_contenido, elemento)
         .order_by(func.count(func.distinct(ProgresoReproduccion.perfil_id)).desc())
         .limit(200)

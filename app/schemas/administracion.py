@@ -74,6 +74,16 @@ class RespuestaProveedor(BaseModel):
     max_conexiones: int | None
 
 
+class RespuestaBibliotecaGuardada(BaseModel):
+    id: uuid.UUID
+    etiqueta: str
+    servidor: str
+    archivada_en: datetime
+    favoritos: int
+    avances: int
+    historial: int
+
+
 class RespuestaUsuarioAdministrado(BaseModel):
     id: uuid.UUID
     nombre: str
@@ -84,6 +94,7 @@ class RespuestaUsuarioAdministrado(BaseModel):
     creado_en: datetime
     sesiones_activas: int
     proveedores: list[RespuestaProveedor]
+    bibliotecas_guardadas: list[RespuestaBibliotecaGuardada]
 
 
 class RespuestaSesionesCerradas(BaseModel):

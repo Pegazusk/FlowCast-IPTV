@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 
 import httpx2 as httpx
 from fastapi import APIRouter, HTTPException, Query, status
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,10 +14,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import cifrado, security
 from app.config import configuracion
 from app.deps import AdministradorActual, SesionBD
-from app.models import ConexionXtream, CuentaProveedor, Perfil, SesionAutenticacion, Usuario
+from app.models import (
+    ConexionXtream,
+    CuentaProveedor,
+    Favorito,
+    Historial,
+    Perfil,
+    ProgresoReproduccion,
+    SesionAutenticacion,
+    Usuario,
+)
 from app.routers.conexiones import ClienteHTTP
 from app.schemas.administracion import (
     RespuestaAparato,
+    RespuestaBibliotecaGuardada,
     RespuestaCuentaProveedor,
     RespuestaProveedor,
     RespuestaSesionDispositivo,
@@ -71,9 +81,33 @@ async def _describir(
         .where(ConexionXtream.usuario_id.in_(ids))
         .order_by(ConexionXtream.creado_en)
     )
+    conexiones = list((await sesion_bd.execute(consulta_conexiones)).scalars())
+    guardadas = sorted(
+        (conexion for conexion in conexiones if conexion.archivada_en is not None),
+        key=lambda conexion: conexion.archivada_en,
+        reverse=True,
+    )
+    ids_guardadas = [conexion.id for conexion in guardadas]
+    favoritos = await _contar_por_conexion(sesion_bd, Favorito.conexion_id, ids_guardadas)
+    avances = await _contar_por_conexion(sesion_bd, ProgresoReproduccion.conexion_id, ids_guardadas)
+    historial = await _contar_por_conexion(sesion_bd, Historial.conexion_id, ids_guardadas)
     proveedores: dict[uuid.UUID, list[RespuestaProveedor]] = {}
-    for conexion in (await sesion_bd.execute(consulta_conexiones)).scalars():
-        proveedores.setdefault(conexion.usuario_id, []).append(_proveedor(conexion))
+    for conexion in conexiones:
+        if conexion.archivada_en is None:
+            proveedores.setdefault(conexion.usuario_id, []).append(_proveedor(conexion))
+    bibliotecas: dict[uuid.UUID, list[RespuestaBibliotecaGuardada]] = {}
+    for conexion in guardadas:
+        bibliotecas.setdefault(conexion.usuario_id, []).append(
+            RespuestaBibliotecaGuardada(
+                id=conexion.id,
+                etiqueta=conexion.etiqueta,
+                servidor=_servidor(conexion.url_base),
+                archivada_en=conexion.archivada_en,
+                favoritos=favoritos.get(conexion.id, 0),
+                avances=avances.get(conexion.id, 0),
+                historial=historial.get(conexion.id, 0),
+            )
+        )
     return [
         RespuestaUsuarioAdministrado(
             id=usuario.id,
@@ -85,9 +119,19 @@ async def _describir(
             creado_en=usuario.creado_en,
             sesiones_activas=sesiones.get(usuario.id, 0),
             proveedores=proveedores.get(usuario.id, []),
+            bibliotecas_guardadas=bibliotecas.get(usuario.id, []),
         )
         for usuario in usuarios
     ]
+
+
+async def _contar_por_conexion(
+    sesion_bd: AsyncSession, columna: Any, ids: list[uuid.UUID]
+) -> dict[uuid.UUID, int]:
+    if not ids:
+        return {}
+    consulta = select(columna, func.count()).where(columna.in_(ids)).group_by(columna)
+    return dict((await sesion_bd.execute(consulta)).all())
 
 
 async def _buscar_usuario(sesion_bd: AsyncSession, usuario_id: uuid.UUID) -> Usuario:
@@ -113,17 +157,18 @@ def _servidor(url_base: str) -> str:
     return urlsplit(url_base).hostname or url_base
 
 
-def _del_mismo_servidor(
-    conexiones: list[ConexionXtream], cuenta: CuentaProveedor
-) -> ConexionXtream | None:
-    servidor = cifrado.calcular_huella_servidor(cuenta.url_base)
-    for conexion in conexiones:
-        try:
-            if cifrado.calcular_huella_servidor(conexion.url_base) == servidor:
-                return conexion
-        except ValueError:
-            continue
-    return None
+async def _conexiones_de(sesion_bd: AsyncSession, usuario_id: uuid.UUID) -> list[ConexionXtream]:
+    consulta = (
+        select(ConexionXtream)
+        .where(ConexionXtream.usuario_id == usuario_id)
+        .order_by(ConexionXtream.creado_en)
+    )
+    return list((await sesion_bd.scalars(consulta)).all())
+
+
+def _archivar(conexion: ConexionXtream) -> None:
+    conexion.archivada_en = datetime.now(UTC)
+    cache.invalidar(f"conexion:{conexion.id}:")
 
 
 async def _validar(cuenta: CuentaProveedor, cliente: httpx.AsyncClient) -> xtream.InfoCuentaXtream:
@@ -211,36 +256,26 @@ async def _asignar_proveedor(
     cuenta = await _resolver_cuenta(sesion_bd, datos)
     info = await _validar(cuenta, cliente)
     cuenta.actualizar_desde_info(info)
-    anteriores = select(ConexionXtream).where(ConexionXtream.usuario_id == usuario.id)
-    conexiones = list((await sesion_bd.scalars(anteriores)).all())
-    for conexion in conexiones:
+    conexiones = await _conexiones_de(sesion_bd, usuario.id)
+    activas = [conexion for conexion in conexiones if conexion.archivada_en is None]
+    for conexion in activas:
         if conexion.cuenta_proveedor_id == cuenta.id or (
             conexion.cuenta_proveedor_id is None and conexion.huella == cuenta.huella
         ):
             conexion.cuenta_proveedor_id = cuenta.id
             await _propagar(sesion_bd, cuenta, info)
             return
-    conservada = _del_mismo_servidor(conexiones, cuenta)
-    sobrantes = [conexion.id for conexion in conexiones if conexion is not conservada]
-    for conexion_id in sobrantes:
-        cache.invalidar(f"conexion:{conexion_id}:")
-    if sobrantes:
-        await sesion_bd.execute(delete(ConexionXtream).where(ConexionXtream.id.in_(sobrantes)))
+    conservada = conexion_inicial.del_mismo_servidor(activas, cuenta.url_base)
+    for conexion in activas:
+        if conexion is not conservada:
+            _archivar(conexion)
     await _propagar(sesion_bd, cuenta, info)
     if conservada is not None:
+        await _liberar_huella(sesion_bd, cuenta.huella, [conservada])
         _copiar_cuenta(conservada, cuenta)
-        conservada.actualizar_desde_info(info)
-        return
-    conexion = ConexionXtream.nueva(
-        usuario_id=usuario.id,
-        etiqueta=cuenta.etiqueta,
-        url_base=cuenta.url_base,
-        nombre_usuario=cuenta.nombre_usuario,
-        contrasena=cuenta.contrasena,
-    )
-    conexion.cuenta_proveedor_id = cuenta.id
-    conexion.actualizar_desde_info(info)
-    sesion_bd.add(conexion)
+    else:
+        conservada = _reactivar_o_crear(sesion_bd, usuario.id, cuenta, conexiones)
+    conservada.actualizar_desde_info(info)
 
 
 def _repetido() -> HTTPException:
@@ -349,6 +384,28 @@ async def cambiar_proveedor(
     await _asignar_proveedor(sesion_bd, usuario, datos, cliente)
     await sesion_bd.commit()
     return (await _describir(sesion_bd, [usuario]))[0]
+
+
+@router.delete(
+    "/usuarios/{usuario_id}/bibliotecas/{conexion_id}", status_code=status.HTTP_204_NO_CONTENT
+)
+async def eliminar_biblioteca_guardada(
+    usuario_id: uuid.UUID,
+    conexion_id: uuid.UUID,
+    _administrador: AdministradorActual,
+    sesion_bd: SesionBD,
+) -> None:
+    consulta = select(ConexionXtream).where(
+        ConexionXtream.id == conexion_id,
+        ConexionXtream.usuario_id == usuario_id,
+        ConexionXtream.archivada_en.is_not(None),
+    )
+    conexion = (await sesion_bd.execute(consulta)).scalar_one_or_none()
+    if conexion is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Biblioteca guardada no encontrada")
+    await sesion_bd.delete(conexion)
+    await sesion_bd.commit()
+    cache.invalidar(f"conexion:{conexion_id}:")
 
 
 @router.post("/usuarios/{usuario_id}/cerrar-sesiones", response_model=RespuestaSesionesCerradas)
@@ -472,7 +529,10 @@ async def _describir_cuentas(
     consulta = (
         select(ConexionXtream.cuenta_proveedor_id, Usuario.nombre_usuario, Usuario.nombre)
         .join(Usuario, Usuario.id == ConexionXtream.usuario_id)
-        .where(ConexionXtream.cuenta_proveedor_id.in_([c.id for c in cuentas]))
+        .where(
+            ConexionXtream.cuenta_proveedor_id.in_([c.id for c in cuentas]),
+            ConexionXtream.archivada_en.is_(None),
+        )
         .order_by(Usuario.nombre)
     )
     usuarios: dict[uuid.UUID, list[str]] = {}
@@ -514,11 +574,33 @@ async def _solo_una_predeterminada(sesion_bd: AsyncSession, cuenta: CuentaProvee
 async def _propagar(
     sesion_bd: AsyncSession, cuenta: CuentaProveedor, info: xtream.InfoCuentaXtream | None
 ) -> None:
-    consulta = select(ConexionXtream).where(ConexionXtream.cuenta_proveedor_id == cuenta.id)
-    for conexion in (await sesion_bd.execute(consulta)).scalars():
+    consulta = select(ConexionXtream).where(
+        ConexionXtream.cuenta_proveedor_id == cuenta.id, ConexionXtream.archivada_en.is_(None)
+    )
+    conexiones = list((await sesion_bd.execute(consulta)).scalars())
+    await _liberar_huella(sesion_bd, cuenta.huella, conexiones)
+    for conexion in conexiones:
         _copiar_cuenta(conexion, cuenta)
         if info is not None:
             conexion.actualizar_desde_info(info)
+
+
+async def _liberar_huella(
+    sesion_bd: AsyncSession, huella: str, conexiones: list[ConexionXtream]
+) -> None:
+    usuarios = [conexion.usuario_id for conexion in conexiones if conexion.huella != huella]
+    if not usuarios:
+        return
+    consulta = select(ConexionXtream).where(
+        ConexionXtream.usuario_id.in_(usuarios),
+        ConexionXtream.huella == huella,
+        ConexionXtream.archivada_en.is_not(None),
+    )
+    guardadas = list((await sesion_bd.execute(consulta)).scalars())
+    for guardada in guardadas:
+        guardada.huella = f"guardada:{guardada.id}"
+    if guardadas:
+        await sesion_bd.flush()
 
 
 def _copiar_cuenta(conexion: ConexionXtream, cuenta: CuentaProveedor) -> None:
@@ -531,7 +613,31 @@ def _copiar_cuenta(conexion: ConexionXtream, cuenta: CuentaProveedor) -> None:
     conexion.estado_cuenta = cuenta.estado_cuenta
     conexion.expira_en = cuenta.expira_en
     conexion.max_conexiones = cuenta.max_conexiones
-    cache.invalidar(f"conexion:{conexion.id}:")
+    if conexion.id is not None:
+        cache.invalidar(f"conexion:{conexion.id}:")
+
+
+def _reactivar_o_crear(
+    sesion_bd: AsyncSession,
+    usuario_id: uuid.UUID,
+    cuenta: CuentaProveedor,
+    conexiones: list[ConexionXtream],
+) -> ConexionXtream:
+    conexion = conexion_inicial.guardada_para(
+        conexiones, cuenta.url_base, cuenta.nombre_usuario, cuenta.id
+    )
+    if conexion is None:
+        conexion = ConexionXtream.nueva(
+            usuario_id=usuario_id,
+            etiqueta=cuenta.etiqueta,
+            url_base=cuenta.url_base,
+            nombre_usuario=cuenta.nombre_usuario,
+            contrasena=cuenta.contrasena,
+        )
+        sesion_bd.add(conexion)
+    _copiar_cuenta(conexion, cuenta)
+    conexion.archivada_en = None
+    return conexion
 
 
 async def _mover_a_predeterminada(sesion_bd: AsyncSession, cuenta: CuentaProveedor) -> None:
@@ -546,13 +652,16 @@ async def _mover_a_predeterminada(sesion_bd: AsyncSession, cuenta: CuentaProveed
             status.HTTP_409_CONFLICT,
             detail="No hay cuenta predeterminada a la cual pasar a sus usuarios",
         )
-    consulta = select(ConexionXtream).where(ConexionXtream.cuenta_proveedor_id == cuenta.id)
+    consulta = select(ConexionXtream).where(
+        ConexionXtream.cuenta_proveedor_id == cuenta.id, ConexionXtream.archivada_en.is_(None)
+    )
     conexiones = list((await sesion_bd.execute(consulta)).scalars())
     con_destino = set(
         (
             await sesion_bd.execute(
                 select(ConexionXtream.usuario_id).where(
                     ConexionXtream.cuenta_proveedor_id == destino.id,
+                    ConexionXtream.archivada_en.is_(None),
                     ConexionXtream.usuario_id.in_([c.usuario_id for c in conexiones]),
                 )
             )
@@ -560,11 +669,16 @@ async def _mover_a_predeterminada(sesion_bd: AsyncSession, cuenta: CuentaProveed
     )
     for conexion in conexiones:
         if conexion.usuario_id in con_destino:
-            cache.invalidar(f"conexion:{conexion.id}:")
-            await sesion_bd.delete(conexion)
+            _archivar(conexion)
             continue
-        _copiar_cuenta(conexion, destino)
         con_destino.add(conexion.usuario_id)
+        if conexion_inicial.del_mismo_servidor([conexion], destino.url_base) is not None:
+            await _liberar_huella(sesion_bd, destino.huella, [conexion])
+            _copiar_cuenta(conexion, destino)
+            continue
+        _archivar(conexion)
+        propias = await _conexiones_de(sesion_bd, conexion.usuario_id)
+        _reactivar_o_crear(sesion_bd, conexion.usuario_id, destino, propias)
 
 
 def _cuenta_repetida() -> HTTPException:

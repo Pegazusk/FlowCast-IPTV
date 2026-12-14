@@ -18,7 +18,9 @@ async def _huella_servidor(
     sesion_bd: AsyncSession, usuario: Usuario, conexion_id: uuid.UUID
 ) -> str:
     consulta = select(ConexionXtream).where(
-        ConexionXtream.id == conexion_id, ConexionXtream.usuario_id == usuario.id
+        ConexionXtream.id == conexion_id,
+        ConexionXtream.usuario_id == usuario.id,
+        ConexionXtream.archivada_en.is_(None),
     )
     conexion = (await sesion_bd.execute(consulta)).scalar_one_or_none()
     if conexion is None:

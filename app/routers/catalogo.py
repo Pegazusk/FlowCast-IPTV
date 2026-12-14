@@ -53,7 +53,9 @@ async def obtener_conexion_propia(
     conexion_id: uuid.UUID, usuario: UsuarioActual, sesion_bd: SesionBD
 ) -> ContextoConexion:
     consulta = select(ConexionXtream).where(
-        ConexionXtream.id == conexion_id, ConexionXtream.usuario_id == usuario.id
+        ConexionXtream.id == conexion_id,
+        ConexionXtream.usuario_id == usuario.id,
+        ConexionXtream.archivada_en.is_(None),
     )
     conexion = (await sesion_bd.execute(consulta)).scalar_one_or_none()
     if conexion is None:

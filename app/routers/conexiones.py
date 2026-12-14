@@ -75,11 +75,32 @@ async def _buscar_conexion_propia(
     sesion_bd: AsyncSession, usuario: Usuario, conexion_id: uuid.UUID
 ) -> ConexionXtream:
     consulta = select(ConexionXtream).where(
-        ConexionXtream.id == conexion_id, ConexionXtream.usuario_id == usuario.id
+        ConexionXtream.id == conexion_id,
+        ConexionXtream.usuario_id == usuario.id,
+        ConexionXtream.archivada_en.is_(None),
     )
     conexion = (await sesion_bd.execute(consulta)).scalar_one_or_none()
     if conexion is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Conexión no encontrada")
+    return conexion
+
+
+async def _reactivar_guardada(
+    sesion_bd: AsyncSession, usuario: Usuario, datos: SolicitudCrearConexion
+) -> ConexionXtream | None:
+    consulta = select(ConexionXtream).where(
+        ConexionXtream.usuario_id == usuario.id,
+        ConexionXtream.huella == cifrado.calcular_huella(datos.url_base, datos.nombre_usuario),
+        ConexionXtream.archivada_en.is_not(None),
+    )
+    conexion = (await sesion_bd.execute(consulta)).scalar_one_or_none()
+    if conexion is None:
+        return None
+    conexion.poner_credenciales(datos.url_base, datos.nombre_usuario, datos.contrasena)
+    if datos.etiqueta:
+        conexion.etiqueta = datos.etiqueta
+    conexion.archivada_en = None
+    cache.invalidar(f"conexion:{conexion.id}:")
     return conexion
 
 
@@ -90,15 +111,17 @@ async def crear_conexion(
     info = await _validar_con_proveedor(
         cliente, datos.url_base, datos.nombre_usuario, datos.contrasena
     )
-    conexion = ConexionXtream.nueva(
-        usuario_id=usuario.id,
-        etiqueta=datos.etiqueta or urlsplit(datos.url_base).hostname or datos.url_base,
-        url_base=datos.url_base,
-        nombre_usuario=datos.nombre_usuario,
-        contrasena=datos.contrasena,
-    )
+    conexion = await _reactivar_guardada(sesion_bd, usuario, datos)
+    if conexion is None:
+        conexion = ConexionXtream.nueva(
+            usuario_id=usuario.id,
+            etiqueta=datos.etiqueta or urlsplit(datos.url_base).hostname or datos.url_base,
+            url_base=datos.url_base,
+            nombre_usuario=datos.nombre_usuario,
+            contrasena=datos.contrasena,
+        )
+        sesion_bd.add(conexion)
     _aplicar_info(conexion, info)
-    sesion_bd.add(conexion)
     try:
         await sesion_bd.flush()
     except IntegrityError:
@@ -118,7 +141,7 @@ async def listar_conexiones(
         await sesion_bd.commit()
     consulta = (
         select(ConexionXtream)
-        .where(ConexionXtream.usuario_id == usuario.id)
+        .where(ConexionXtream.usuario_id == usuario.id, ConexionXtream.archivada_en.is_(None))
         .order_by(ConexionXtream.creado_en)
     )
     conexiones = (await sesion_bd.execute(consulta)).scalars()
@@ -168,7 +191,9 @@ async def actualizar_catalogo(
     conexion_id: uuid.UUID, usuario: UsuarioActual, sesion_bd: SesionBD
 ) -> None:
     consulta = select(ConexionXtream.id).where(
-        ConexionXtream.id == conexion_id, ConexionXtream.usuario_id == usuario.id
+        ConexionXtream.id == conexion_id,
+        ConexionXtream.usuario_id == usuario.id,
+        ConexionXtream.archivada_en.is_(None),
     )
     if (await sesion_bd.execute(consulta)).scalar_one_or_none() is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Conexión no encontrada")
