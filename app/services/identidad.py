@@ -27,6 +27,7 @@ from app.models import (
     PistasSerie,
     ProgresoReproduccion,
     Resena,
+    Usuario,
     Visualizacion,
 )
 from app.services import titulos, xtream
@@ -403,6 +404,7 @@ class ResumenCaptura:
     simulada: bool = False
     servidores: dict[str, ResumenServidor] = field(default_factory=dict)
     conexiones_ilegibles: int = 0
+    conexiones_de_usuarios_inactivos: int = 0
 
     @property
     def errores(self) -> int:
@@ -429,6 +431,11 @@ class ResumenCaptura:
         lineas.append(f"Servidores con conexiones activas: {len(self.servidores)}")
         if self.conexiones_ilegibles:
             lineas.append(f"Conexiones que no se pudieron descifrar: {self.conexiones_ilegibles}")
+        if self.conexiones_de_usuarios_inactivos:
+            lineas.append(
+                "Conexiones de usuarios desactivados (no se recorren): "
+                f"{self.conexiones_de_usuarios_inactivos}"
+            )
         for numero, servidor in enumerate(self.servidores.values(), 1):
             lineas.append(
                 f"Servidor {numero}: conexiones: {servidor.conexiones}; "
@@ -533,7 +540,8 @@ class _Captura:
 
     async def _cargar_cuentas(self) -> None:
         consulta = (
-            select(ConexionXtream)
+            select(ConexionXtream, Usuario.activo)
+            .join(Usuario, Usuario.id == ConexionXtream.usuario_id)
             .where(ConexionXtream.archivada_en.is_(None))
             .order_by(
                 ConexionXtream.ultima_autenticacion_en.desc().nulls_last(),
@@ -542,7 +550,10 @@ class _Captura:
         )
         cuentas: dict[tuple[str, str], _Cuenta] = {}
         activas: set[tuple[str, str]] = set()
-        for conexion in (await self.sesion_bd.execute(consulta)).scalars():
+        for conexion, usuario_activo in (await self.sesion_bd.execute(consulta)).all():
+            if not usuario_activo:
+                self.resumen.conexiones_de_usuarios_inactivos += 1
+                continue
             try:
                 credenciales = xtream.CredencialesXtream(
                     url_base=conexion.url_base,

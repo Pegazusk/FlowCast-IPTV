@@ -5,7 +5,7 @@ from sqlalchemy import select
 
 from app import cifrado
 from app.db import FabricaSesiones
-from app.models import ConexionXtream
+from app.models import ConexionXtream, Usuario
 from app.services import cache, xtream
 
 SEGUNDOS_ESPERA = 120.0
@@ -16,7 +16,11 @@ registro = logging.getLogger("flowcast.precalentar")
 
 async def precalentar() -> None:
     async with FabricaSesiones() as sesion_bd:
-        activas = select(ConexionXtream).where(ConexionXtream.archivada_en.is_(None))
+        activas = (
+            select(ConexionXtream)
+            .join(Usuario, Usuario.id == ConexionXtream.usuario_id)
+            .where(ConexionXtream.archivada_en.is_(None), Usuario.activo.is_(True))
+        )
         conexiones = list((await sesion_bd.execute(activas)).scalars())
     vistas: set[str] = set()
     async with httpx.AsyncClient(
