@@ -81,6 +81,7 @@ CREATE TABLE conexion_xtream (
     formatos_salida_permitidos text[],
     ultima_autenticacion_en    timestamptz,
     creado_en                  timestamptz  NOT NULL DEFAULT now(),
+    archivada_en               timestamptz,
     CONSTRAINT conexion_xtream_usuario_huella_unica UNIQUE (usuario_id, huella)
 );
 CREATE INDEX conexion_xtream_usuario_idx ON conexion_xtream (usuario_id);
@@ -92,6 +93,7 @@ CREATE TABLE categoria_bloqueada (
     categoria_id   text        NOT NULL,
     bloqueada      boolean     NOT NULL,
     actualizado_en timestamptz NOT NULL DEFAULT now(),
+    nombre_categoria text,
     PRIMARY KEY (usuario_id, conexion_id, tipo_contenido, categoria_id)
 );
 COMMENT ON TABLE categoria_bloqueada IS 'Categorías que el usuario bloqueó o desbloqueó a mano; las de adultos se bloquean solas.';
@@ -294,5 +296,25 @@ CREATE TABLE equipo_favorito (
     logo       text,
     creado_en  timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (perfil_id, liga, equipo_id)
+);
+
+CREATE TABLE identidad_contenido (
+    servidor_huella   text        NOT NULL,
+    tipo_contenido    varchar(10) NOT NULL CHECK (tipo_contenido IN ('en_vivo', 'pelicula', 'serie', 'episodio')),
+    contenido_id      text        NOT NULL,
+    serie_id          text,
+    nombre            text        NOT NULL,
+    clave_nombre      text        NOT NULL,
+    anio              smallint,
+    idioma            text,
+    tmdb_id           text,
+    temporada         smallint,
+    episodio          smallint,
+    duracion_segundos integer,
+    epg_id            text,
+    portada           text,
+    actualizado_en    timestamptz NOT NULL DEFAULT now(),
+    revisado_en       timestamptz,
+    PRIMARY KEY (servidor_huella, tipo_contenido, contenido_id)
 );
 COMMIT;

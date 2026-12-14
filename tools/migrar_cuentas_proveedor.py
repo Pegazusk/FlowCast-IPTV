@@ -10,6 +10,26 @@ from app.models import ConexionXtream, CuentaProveedor
 from app.services import xtream
 
 DDL = [
+    """CREATE TABLE IF NOT EXISTS identidad_contenido (
+        servidor_huella   text        NOT NULL,
+        tipo_contenido    varchar(10) NOT NULL CHECK (tipo_contenido IN ('en_vivo', 'pelicula', 'serie', 'episodio')),
+        contenido_id      text        NOT NULL,
+        serie_id          text,
+        nombre            text        NOT NULL,
+        clave_nombre      text        NOT NULL,
+        anio              smallint,
+        idioma            text,
+        tmdb_id           text,
+        temporada         smallint,
+        episodio          smallint,
+        duracion_segundos integer,
+        epg_id            text,
+        portada           text,
+        actualizado_en    timestamptz NOT NULL DEFAULT now(),
+        revisado_en       timestamptz,
+        PRIMARY KEY (servidor_huella, tipo_contenido, contenido_id)
+    )""",
+    """ALTER TABLE categoria_bloqueada ADD COLUMN IF NOT EXISTS nombre_categoria text""",
     """CREATE TABLE IF NOT EXISTS cuenta_proveedor (
         id                     uuid         PRIMARY KEY DEFAULT gen_random_uuid(),
         etiqueta               varchar(120) NOT NULL,
@@ -134,6 +154,7 @@ DDL = [
         ON visualizacion (usuario_id, ultima_senal_en)""",
     """CREATE INDEX IF NOT EXISTS visualizacion_aparato
         ON visualizacion (aparato_id, ultima_senal_en)""",
+    """ALTER TABLE conexion_xtream ADD COLUMN IF NOT EXISTS archivada_en timestamptz""",
 ]
 
 
@@ -151,7 +172,8 @@ async def migrar() -> None:
         cuentas = {
             c.huella: c for c in (await sesion_bd.execute(select(CuentaProveedor))).scalars()
         }
-        conexiones = (await sesion_bd.execute(select(ConexionXtream))).scalars().all()
+        activas = select(ConexionXtream).where(ConexionXtream.archivada_en.is_(None))
+        conexiones = (await sesion_bd.execute(activas)).scalars().all()
         creadas = ligadas = 0
         for conexion in conexiones:
             cuenta = cuentas.get(conexion.huella)
