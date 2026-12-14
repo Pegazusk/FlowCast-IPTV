@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import cifrado, security
 from app.config import configuracion
-from app.deps import AdministradorActual, SesionBD, obtener_administrador
+from app.deps import AdministradorActual, AparatoActual, SesionBD, obtener_administrador
 from app.models import (
     ConexionXtream,
     CuentaProveedor,
@@ -143,15 +143,16 @@ async def _buscar_usuario(sesion_bd: AsyncSession, usuario_id: uuid.UUID) -> Usu
     return usuario
 
 
-async def _cerrar_sesiones(sesion_bd: AsyncSession, usuario_id: uuid.UUID) -> int:
-    resultado = await sesion_bd.execute(
-        update(SesionAutenticacion)
-        .where(
-            SesionAutenticacion.usuario_id == usuario_id,
-            SesionAutenticacion.revocado_en.is_(None),
-        )
-        .values(revocado_en=datetime.now(UTC))
+async def _cerrar_sesiones(
+    sesion_bd: AsyncSession, usuario_id: uuid.UUID, salvo_aparato: uuid.UUID | None = None
+) -> int:
+    consulta = update(SesionAutenticacion).where(
+        SesionAutenticacion.usuario_id == usuario_id,
+        SesionAutenticacion.revocado_en.is_(None),
     )
+    if salvo_aparato is not None:
+        consulta = consulta.where(SesionAutenticacion.aparato_id != salvo_aparato)
+    resultado = await sesion_bd.execute(consulta.values(revocado_en=datetime.now(UTC)))
     return resultado.rowcount or 0
 
 
@@ -327,6 +328,7 @@ async def actualizar_usuario(
     usuario_id: uuid.UUID,
     datos: SolicitudActualizarUsuario,
     administrador: AdministradorActual,
+    aparato: AparatoActual,
     sesion_bd: SesionBD,
 ) -> RespuestaUsuarioAdministrado:
     usuario = await _buscar_usuario(sesion_bd, usuario_id)
@@ -347,9 +349,10 @@ async def actualizar_usuario(
         if not datos.activo:
             await _cerrar_sesiones(sesion_bd, usuario.id)
     if datos.contrasena is not None:
-        usuario.hash_contrasena = security.generar_hash_contrasena(datos.contrasena)
-        if not es_uno_mismo:
-            await _cerrar_sesiones(sesion_bd, usuario.id)
+        usuario.hash_contrasena = await security.generar_hash_contrasena_en_hilo(datos.contrasena)
+        await _cerrar_sesiones(
+            sesion_bd, usuario.id, salvo_aparato=aparato if es_uno_mismo else None
+        )
     try:
         await sesion_bd.flush()
     except IntegrityError:
