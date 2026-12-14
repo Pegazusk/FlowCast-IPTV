@@ -7,6 +7,7 @@ from app.models.equipo_favorito import EquipoFavorito
 from app.models.evento_reproduccion import EventoReproduccion
 from app.models.favorito import Favorito
 from app.models.historial import Historial
+from app.models.identidad_contenido import IdentidadContenido
 from app.models.intro_serie import IntroSerie
 from app.models.perfil import Perfil
 from app.models.pistas_serie import PistasSerie
@@ -30,6 +31,7 @@ __all__ = [
     "EventoReproduccion",
     "Favorito",
     "Historial",
+    "IdentidadContenido",
     "IntroSerie",
     "Perfil",
     "PistasSerie",

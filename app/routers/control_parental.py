@@ -1,5 +1,6 @@
+import asyncio
 import uuid
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import select
@@ -12,9 +13,10 @@ from app.deps import (
     exigir_desbloqueo_parental,
     exigir_sin_castigo,
 )
-from app.models import CategoriaBloqueada, Usuario
+from app.models import CategoriaBloqueada, ConexionXtream, Usuario
 from app.routers.catalogo import (
     SEGUNDOS_LISTAS,
+    ContextoConexion,
     _consultar,
     cargar_bloqueos,
     obtener_conexion_propia,
@@ -35,6 +37,7 @@ from app.services import control_parental, xtream
 router = APIRouter(prefix="/control-parental", tags=["control-parental"])
 
 MENSAJE_PIN_REQUERIDO = "Para cambiar los bloqueos escribe primero el PIN parental"
+SEGUNDOS_PARA_EL_NOMBRE = 4.0
 
 
 def _estado(usuario: Usuario) -> EstadoControlParental:
@@ -134,15 +137,34 @@ async def listar_categorias(
     return resultado
 
 
+async def _nombre_de_categoria(
+    contexto: ContextoConexion, cliente: Any, tipo: str, categoria_id: str
+) -> str | None:
+    try:
+        categorias = await asyncio.wait_for(
+            _consultar(
+                contexto.clave("categorias", tipo),
+                SEGUNDOS_LISTAS,
+                lambda: xtream.obtener_categorias(contexto.credenciales, tipo, cliente=cliente),
+            ),
+            SEGUNDOS_PARA_EL_NOMBRE,
+        )
+    except (HTTPException, TimeoutError):
+        return None
+    return next((c.nombre for c in categorias if c.id == categoria_id), None)
+
+
 @router.put("/categorias", response_model=RespuestaBloqueoCategoria)
 async def bloquear_categoria(
     datos: SolicitudBloqueoCategoria,
     usuario: UsuarioActual,
     sesion_bd: SesionBD,
+    cliente: ClienteHTTP,
     desbloqueado: DesbloqueoParental,
 ) -> RespuestaBloqueoCategoria:
     exigir_desbloqueo_parental(usuario, desbloqueado, MENSAJE_PIN_REQUERIDO)
-    await obtener_conexion_propia(datos.conexion_id, usuario, sesion_bd)
+    contexto = await obtener_conexion_propia(datos.conexion_id, usuario, sesion_bd)
+    nombre = await _nombre_de_categoria(contexto, cliente, datos.tipo_contenido, datos.categoria_id)
     clave = (usuario.id, datos.conexion_id, datos.tipo_contenido, datos.categoria_id)
     fila = await sesion_bd.get(CategoriaBloqueada, clave)
     if fila is None:
@@ -152,10 +174,12 @@ async def bloquear_categoria(
             tipo_contenido=datos.tipo_contenido,
             categoria_id=datos.categoria_id,
             bloqueada=datos.bloqueada,
+            nombre_categoria=nombre,
         )
         sesion_bd.add(fila)
     else:
         fila.bloqueada = datos.bloqueada
+        fila.nombre_categoria = nombre or fila.nombre_categoria
     await sesion_bd.commit()
     return RespuestaBloqueoCategoria(
         tipo_contenido=datos.tipo_contenido,
@@ -168,6 +192,13 @@ async def bloquear_categoria(
 async def listar_bloqueos_manuales(
     usuario: UsuarioActual, sesion_bd: SesionBD, conexion_id: Annotated[uuid.UUID, Query()]
 ) -> list[RespuestaBloqueoCategoria]:
+    activa = select(ConexionXtream.id).where(
+        ConexionXtream.id == conexion_id,
+        ConexionXtream.usuario_id == usuario.id,
+        ConexionXtream.archivada_en.is_(None),
+    )
+    if (await sesion_bd.execute(activa)).scalar_one_or_none() is None:
+        return []
     filas = (
         await sesion_bd.execute(
             select(CategoriaBloqueada).where(

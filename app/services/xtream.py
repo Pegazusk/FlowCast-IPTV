@@ -341,7 +341,7 @@ async def obtener_ficha_pelicula(
         portada_grande=_texto(info.get("cover_big")),
         fondo=_primero(info.get("backdrop_path")),
         trailer_youtube=_texto(info.get("youtube_trailer")),
-        tmdb_id=_texto(info.get("tmdb_id")),
+        tmdb_id=_texto(info.get("tmdb_id")) or _tmdb_id(info.get("tmdb")),
     )
 
 
@@ -457,7 +457,7 @@ def _pelicula_desde(p: dict[str, Any]) -> Pelicula:
         calificacion=_flotante(p.get("rating")),
         extension=_texto(p.get("container_extension")),
         agregado_en=_fecha_desde_unix(p.get("added")),
-        tmdb_id=_tmdb_id(p.get("tmdb_id")),
+        tmdb_id=_tmdb_id(p.get("tmdb_id")) or _tmdb_id(p.get("tmdb")),
     )
 
 
@@ -472,7 +472,7 @@ def _serie_desde(s: dict[str, Any], serie_id: Any) -> Serie:
         genero=_texto(s.get("genre")),
         fecha_estreno=_texto(s.get("releaseDate") or s.get("release_date")),
         fondo=_primero(s.get("backdrop_path")),
-        tmdb_id=_tmdb_id(s.get("tmdb_id")),
+        tmdb_id=_tmdb_id(s.get("tmdb_id")) or _tmdb_id(s.get("tmdb")),
         agregado_en=_fecha_desde_unix(s.get("last_modified")),
     )
 

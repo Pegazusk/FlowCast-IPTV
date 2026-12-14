@@ -110,7 +110,7 @@ def analizar(nombre: str) -> Titulo:
     return Titulo(titulo=limpio or nombre.strip(), anio=anio, idioma=idioma, calidad=calidad)
 
 
-def _clave(titulo: Titulo) -> str:
+def clave_de(titulo: Titulo) -> str:
     descompuesto = unicodedata.normalize("NFKD", titulo.titulo.lower())
     sin_acentos = "".join(c for c in descompuesto if not unicodedata.combining(c))
     return re.sub(r"[^0-9a-zĀ-￿]+", " ", sin_acentos).strip()
@@ -135,7 +135,7 @@ def agrupar(elementos: list[Any]) -> list[Grupo]:
     por_clave: dict[tuple[str, int | None], list[Grupo]] = {}
     for elemento in elementos:
         titulo = analizar(elemento.nombre)
-        clave = (_clave(titulo), titulo.anio)
+        clave = (clave_de(titulo), titulo.anio)
         candidatos = por_clave.setdefault(clave, [])
         destino = next(
             (g for g in candidatos if all(t.idioma != titulo.idioma for _, t in g.versiones)),

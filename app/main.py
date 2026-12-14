@@ -38,7 +38,7 @@ from app.routers import (
 from app.routers.autenticacion import ip_de
 from app.routers.conexiones import cerrar_clientes, cliente_compartido
 from app.services import deportes as calendario_deportivo
-from app.services import limite_acceso, trailers
+from app.services import identidad, limite_acceso, trailers
 from app.services.precalentar import precalentar
 
 
@@ -50,6 +50,7 @@ async def ciclo_vida(_aplicacion: FastAPI) -> AsyncIterator[None]:
     if configuracion.precalentar_catalogo:
         tareas.append(asyncio.create_task(precalentar()))
         tareas.append(asyncio.create_task(calendario_deportivo.vigilar(cliente_compartido)))
+        tareas.append(asyncio.create_task(identidad.vigilar()))
     yield
     for tarea in tareas:
         tarea.cancel()

@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, status
 
 from app.routers.catalogo import (
     SEGUNDOS_FICHAS,
@@ -14,7 +14,7 @@ from app.routers.catalogo import (
 )
 from app.routers.conexiones import ClienteHTTP
 from app.schemas.reproduccion import RespuestaReproduccion
-from app.services import cache, xtream
+from app.services import cache, identidad, xtream
 
 router = APIRouter(prefix="/conexiones/{conexion_id}/reproducir", tags=["reproduccion"])
 
@@ -65,6 +65,7 @@ async def reproducir_en_vivo(
     contexto: ConexionPropia,
     cliente: ClienteHTTP,
     control: Control,
+    tareas: BackgroundTasks,
     canal_id: str,
     formato: Annotated[
         xtream.FormatoEnVivo | None,
@@ -82,6 +83,10 @@ async def reproducir_en_vivo(
         control.exigir(_esta_bloqueado(canal, bloqueadas))
     elegido = xtream.elegir_formato_en_vivo(contexto.conexion.formatos_salida_permitidos, formato)
     url = _o_422(lambda: xtream.url_en_vivo(contexto.credenciales, canal_id, elegido))
+    if canal is not None:
+        tareas.add_task(
+            identidad.capturar, contexto.credenciales.url_base, lambda: [identidad.de_canal(canal)]
+        )
     return RespuestaReproduccion(
         url=url, formato=elegido, tipo_contenido="en_vivo", contenido_id=canal_id
     )
@@ -92,6 +97,7 @@ async def reproducir_pelicula(
     contexto: ConexionPropia,
     cliente: ClienteHTTP,
     control: Control,
+    tareas: BackgroundTasks,
     pelicula_id: str,
     extension: Annotated[
         str | None, Query(description="mp4, mkv... Si falta se consulta la ficha")
@@ -117,6 +123,18 @@ async def reproducir_pelicula(
             contexto, cliente, "pelicula", pelicula_id, extension, xtream.url_pelicula
         )
     url = _o_422(lambda: xtream.url_pelicula(contexto.credenciales, pelicula_id, extension))
+    if ficha is not None:
+        tareas.add_task(
+            identidad.capturar,
+            contexto.credenciales.url_base,
+            lambda: [identidad.de_ficha_pelicula(ficha, pelicula_id)],
+        )
+    elif pelicula is not None:
+        tareas.add_task(
+            identidad.capturar,
+            contexto.credenciales.url_base,
+            lambda: [identidad.de_pelicula(pelicula)],
+        )
     return RespuestaReproduccion(
         url=url, formato=extension, tipo_contenido="pelicula", contenido_id=pelicula_id
     )
@@ -127,6 +145,7 @@ async def reproducir_episodio(
     contexto: ConexionPropia,
     cliente: ClienteHTTP,
     control: Control,
+    tareas: BackgroundTasks,
     serie_id: str,
     episodio_id: str,
     extension: Annotated[
@@ -161,6 +180,14 @@ async def reproducir_episodio(
             contexto, cliente, "episodio", episodio_id, extension, xtream.url_episodio
         )
     url = _o_422(lambda: xtream.url_episodio(contexto.credenciales, episodio_id, extension))
+    tareas.add_task(
+        identidad.capturar,
+        contexto.credenciales.url_base,
+        lambda: [
+            identidad.de_serie(ficha.serie, de_ficha=True),
+            identidad.de_episodio(serie_id, episodio, episodio_id),
+        ],
+    )
     return RespuestaReproduccion(
         url=url, formato=extension, tipo_contenido="episodio", contenido_id=episodio_id
     )

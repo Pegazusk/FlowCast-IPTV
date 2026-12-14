@@ -22,3 +22,4 @@ class CategoriaBloqueada(Base):
     actualizado_en: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=text("now()")
     )
+    nombre_categoria: Mapped[str | None]
