@@ -28,6 +28,7 @@ class Configuracion(BaseSettings):
     omdb_clave_api: str | None = None
     sportsdb_clave_api: str | None = None
     sportsdb_peticiones_por_minuto: int = Field(default=8, ge=1, le=600)
+    proveedor_maximo_mib: int = Field(default=64, ge=1, le=1024)
     apisports_clave_api: str | None = None
     opensubtitles_clave_api: str | None = None
     opensubtitles_usuario: str | None = None

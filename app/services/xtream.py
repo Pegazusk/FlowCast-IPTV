@@ -1,5 +1,9 @@
+import asyncio
 import base64
+import json
 import re
+import weakref
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -7,10 +11,15 @@ from urllib.parse import quote, urlsplit
 
 import httpx2 as httpx
 
+from app.config import configuracion
 from app.services import freno
 
 TIEMPO_ESPERA_SEGUNDOS = 15.0
 CABECERAS = {"User-Agent": "FlowCast/0.1"}
+
+TOPE_BYTES_CUENTA = 1024 * 1024
+UMBRAL_DESCARGA_GRANDE = 8 * 1024 * 1024
+DESCARGAS_GRANDES_SIMULTANEAS = 2
 
 _ESTADOS = {
     "active": "activa",
@@ -30,6 +39,71 @@ class CredencialesXtreamInvalidas(ErrorXtream):
 
 class ProveedorNoDisponible(ErrorXtream):
     pass
+
+
+class RespuestaDemasiadoGrande(ProveedorNoDisponible):
+    pass
+
+
+def tope_bytes_listas() -> int:
+    return configuracion.proveedor_maximo_mib * 1024 * 1024
+
+
+_descargas_grandes: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _cupo_de_descargas_grandes() -> asyncio.Semaphore:
+    bucle = asyncio.get_running_loop()
+    cupo = _descargas_grandes.get(bucle)
+    if cupo is None:
+        cupo = asyncio.Semaphore(DESCARGAS_GRANDES_SIMULTANEAS)
+        _descargas_grandes[bucle] = cupo
+    return cupo
+
+
+class ReservaDeDescarga:
+    def __init__(self) -> None:
+        self._cupo: asyncio.Semaphore | None = None
+
+    async def tomar(self) -> None:
+        if self._cupo is None:
+            cupo = _cupo_de_descargas_grandes()
+            await cupo.acquire()
+            self._cupo = cupo
+
+    def soltar(self) -> None:
+        if self._cupo is not None:
+            self._cupo.release()
+            self._cupo = None
+
+
+async def leer_con_tope(
+    cliente: httpx.AsyncClient,
+    url: str,
+    parametros: dict[str, str],
+    tope: int,
+    reserva: ReservaDeDescarga,
+    *,
+    comprobar: Callable[[httpx.Response], None] | None = None,
+    mensaje_tope: str = "La respuesta del proveedor es demasiado grande",
+    **opciones: Any,
+) -> bytearray:
+    async with cliente.stream("GET", url, params=parametros, **opciones) as respuesta:
+        if comprobar is not None:
+            comprobar(respuesta)
+        codificaciones = respuesta.headers.get("content-encoding", "").split(",")
+        if len([c for c in codificaciones if c.strip()]) > 1:
+            raise ProveedorNoDisponible("El proveedor usó una codificación no admitida")
+        contenido = bytearray()
+        async for trozo in respuesta.aiter_bytes():
+            if len(contenido) + len(trozo) > tope:
+                raise RespuestaDemasiadoGrande(mensaje_tope)
+            contenido += trozo
+            if len(contenido) > UMBRAL_DESCARGA_GRANDE:
+                await reserva.tomar()
+    return contenido
 
 
 @dataclass(frozen=True)
@@ -88,30 +162,43 @@ async def _llamar_player_api(
     **extra: str,
 ) -> Any:
     parametros = {"username": nombre_usuario, "password": contrasena, **extra}
+    tope = tope_bytes_listas() if extra else TOPE_BYTES_CUENTA
     cliente_propio = cliente is None
     if cliente is None:
         cliente = httpx.AsyncClient(
             timeout=TIEMPO_ESPERA_SEGUNDOS, headers=CABECERAS, follow_redirects=True
         )
+    reserva = ReservaDeDescarga()
     try:
-        async with freno.turno(url_base):
-            respuesta = await cliente.get(f"{url_base}/player_api.php", params=parametros)
-    except httpx.HTTPError as error:
-        raise ProveedorNoDisponible(
-            f"No se pudo conectar con el proveedor ({type(error).__name__})"
-        ) from error
+        try:
+            async with freno.turno(url_base):
+                contenido = await leer_con_tope(
+                    cliente,
+                    f"{url_base}/player_api.php",
+                    parametros,
+                    tope,
+                    reserva,
+                    comprobar=_comprobar_respuesta,
+                )
+        except httpx.HTTPError as error:
+            raise ProveedorNoDisponible(
+                f"No se pudo conectar con el proveedor ({type(error).__name__})"
+            ) from error
+        try:
+            return json.loads(contenido)
+        except ValueError as error:
+            raise ProveedorNoDisponible("El proveedor no devolvió JSON") from error
     finally:
+        reserva.soltar()
         if cliente_propio:
             await cliente.aclose()
 
+
+def _comprobar_respuesta(respuesta: httpx.Response) -> None:
     if respuesta.status_code in (401, 403):
         raise CredencialesXtreamInvalidas("El proveedor rechazó el usuario o la contraseña")
     if respuesta.status_code != 200:
         raise ProveedorNoDisponible(f"El proveedor respondió HTTP {respuesta.status_code}")
-    try:
-        return respuesta.json()
-    except ValueError as error:
-        raise ProveedorNoDisponible("El proveedor no devolvió JSON") from error
 
 
 def _fecha_desde_unix(valor: Any) -> datetime | None:

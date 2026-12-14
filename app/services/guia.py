@@ -68,7 +68,7 @@ def _texto(elemento: ElementTree.Element | None) -> str:
     return " ".join((elemento.text or "").split()) if elemento is not None else ""
 
 
-def analizar(datos: bytes) -> Guia:
+def analizar(datos: bytes | bytearray) -> Guia:
     programas: dict[str, list[Programa]] = {}
     for _, elemento in ElementTree.iterparse(_Lector(datos), events=("end",)):
         if elemento.tag == "channel":
@@ -94,38 +94,52 @@ def analizar(datos: bytes) -> Guia:
 
 
 class _Lector:
-    def __init__(self, datos: bytes) -> None:
+    def __init__(self, datos: bytes | bytearray) -> None:
         self._datos = datos
         self._posicion = 0
 
     def read(self, cantidad: int = -1) -> bytes:
         if cantidad < 0:
             cantidad = len(self._datos) - self._posicion
-        trozo = self._datos[self._posicion : self._posicion + cantidad]
+        trozo = bytes(self._datos[self._posicion : self._posicion + cantidad])
         self._posicion += len(trozo)
         return trozo
 
 
 async def descargar(credenciales: xtream.CredencialesXtream, cliente: httpx.AsyncClient) -> Guia:
     parametros = {"username": credenciales.nombre_usuario, "password": credenciales.contrasena}
+    reserva = xtream.ReservaDeDescarga()
     try:
-        respuesta = await cliente.get(
-            _url(credenciales.url_base), params=parametros, timeout=TIEMPO_ESPERA_SEGUNDOS
-        )
-    except httpx.HTTPError as error:
-        raise xtream.ProveedorNoDisponible("No se pudo descargar la guía del proveedor") from error
+        try:
+            datos = await xtream.leer_con_tope(
+                cliente,
+                _url(credenciales.url_base),
+                parametros,
+                MAXIMO_BYTES,
+                reserva,
+                comprobar=_comprobar_respuesta,
+                mensaje_tope="La guía del proveedor es demasiado grande",
+                timeout=TIEMPO_ESPERA_SEGUNDOS,
+            )
+        except httpx.HTTPError as error:
+            raise xtream.ProveedorNoDisponible(
+                "No se pudo descargar la guía del proveedor"
+            ) from error
+        try:
+            return analizar(datos)
+        except ElementTree.ParseError as error:
+            raise xtream.ProveedorNoDisponible("La guía del proveedor no se pudo leer") from error
+    finally:
+        reserva.soltar()
+
+
+def _comprobar_respuesta(respuesta: httpx.Response) -> None:
     if respuesta.status_code in (401, 403):
         raise xtream.CredencialesXtreamInvalidas("El proveedor rechazó las credenciales")
     if respuesta.status_code != 200:
         raise xtream.ProveedorNoDisponible(
             f"El proveedor respondió {respuesta.status_code} al pedir la guía"
         )
-    if len(respuesta.content) > MAXIMO_BYTES:
-        raise xtream.ProveedorNoDisponible("La guía del proveedor es demasiado grande")
-    try:
-        return analizar(respuesta.content)
-    except ElementTree.ParseError as error:
-        raise xtream.ProveedorNoDisponible("La guía del proveedor no se pudo leer") from error
 
 
 async def obtener(credenciales: xtream.CredencialesXtream, cliente: httpx.AsyncClient) -> Guia:
