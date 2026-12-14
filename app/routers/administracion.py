@@ -5,7 +5,7 @@ from typing import Annotated, Any
 from urllib.parse import urlsplit
 
 import httpx2 as httpx
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.exc import IntegrityError
@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import cifrado, security
 from app.config import configuracion
-from app.deps import AdministradorActual, SesionBD
+from app.deps import AdministradorActual, SesionBD, obtener_administrador
 from app.models import (
     ConexionXtream,
     CuentaProveedor,
@@ -43,7 +43,9 @@ from app.schemas.administracion import (
 from app.services import cache, conexion_inicial, xtream
 from app.services.conexion_inicial import esta_configurada
 
-router = APIRouter(prefix="/admin/api", tags=["administracion"])
+router = APIRouter(
+    prefix="/admin/api", tags=["administracion"], dependencies=[Depends(obtener_administrador)]
+)
 
 
 def _proveedor(conexion: ConexionXtream) -> RespuestaProveedor:

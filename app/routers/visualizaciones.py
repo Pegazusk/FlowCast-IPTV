@@ -5,16 +5,20 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Query, Response
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy import Select, func, select, text
 
-from app.deps import AdministradorActual, SesionBD
+from app.deps import AdministradorActual, SesionBD, obtener_administrador
 from app.models import Perfil, Usuario, Visualizacion
 from app.schemas.eventos import TipoContenidoEvento
 from app.schemas.visualizaciones import AparatoConActividad, VisualizacionRegistrada
 from app.services.visualizaciones import DIAS_GUARDADOS
 
-router = APIRouter(prefix="/admin/api/visualizaciones", tags=["visualizaciones"])
+router = APIRouter(
+    prefix="/admin/api/visualizaciones",
+    tags=["visualizaciones"],
+    dependencies=[Depends(obtener_administrador)],
+)
 
 ZONA_HORARIA = ZoneInfo("America/Mexico_City")
 MAXIMO_EXPORTADO = 20000
